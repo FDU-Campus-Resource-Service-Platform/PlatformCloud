@@ -11,6 +11,9 @@ pipeline {
         booleanParam(name: 'PUBLISH_IMAGES', defaultValue: true, description: '测试通过后推送镜像')
         booleanParam(name: 'DEPLOY_DEV', defaultValue: false, description: '发布镜像后更新 DEV；TEST/PROD 在部署任务中晋级')
     }
+    environment {
+        MAVEN_ARGS = '--settings /var/jenkins_home/.m2/settings.xml -Dmaven.repo.local=/var/jenkins_home/.m2/repository'
+    }
     stages {
         stage('Compile and test') {
             steps {
