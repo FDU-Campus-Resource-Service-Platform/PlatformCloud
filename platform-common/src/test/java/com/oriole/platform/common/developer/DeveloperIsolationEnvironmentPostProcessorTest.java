@@ -17,7 +17,7 @@ class DeveloperIsolationEnvironmentPostProcessorTest {
     @Test
     void enabledDeveloperConfigurationRegistersServiceWithDeveloperMetadata() throws Exception {
         Path file = directory.resolve("dev.properties");
-        Files.writeString(file, "platform.developer.name=alice\nplatform.developer.enable=true\nplatform.developer.instance-ip=192.0.2.10\n");
+        Files.writeString(file, "platform.developer.name=alice\nplatform.developer.enable=true\n");
         StandardEnvironment environment = new StandardEnvironment();
 
         DeveloperIsolationEnvironmentPostProcessor.apply(environment, file);
@@ -26,7 +26,8 @@ class DeveloperIsolationEnvironmentPostProcessorTest {
         assertThat(environment.getProperty("spring.cloud.nacos.discovery.enabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.cloud.nacos.discovery.register-enabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.cloud.nacos.discovery.metadata.developer")).isEqualTo("alice");
-        assertThat(environment.getProperty("spring.cloud.nacos.discovery.ip")).isEqualTo("192.0.2.10");
+        assertThat(environment.getProperty("spring.cloud.nacos.discovery.cluster-name")).isEqualTo("developer-alice");
+        assertThat(environment.getProperty("spring.cloud.nacos.discovery.ip")).isEqualTo("127.0.0.1");
     }
 
     @Test

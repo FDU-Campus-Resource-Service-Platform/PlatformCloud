@@ -5,7 +5,3 @@ spring:
   cloud:
     discovery:
       enabled: false
-identity:
-  service-url: http://localhost
-resource:
-  service-url: http://localhost

@@ -1,7 +1,5 @@
-# 每位开发者填写自己的稳定标识；与 Nacos 注册元数据和请求头 X-Developer 对应。
+# 每位开发者填写唯一标识；本机各服务填写相同值，并只调用该标识的实例。
+# 个人服务以 127.0.0.1 注册到 DEV Nacos，仅供同一台电脑访问。
+# Nacos cluster 自动使用 developer-<标识>，避免不同电脑的相同端口互相覆盖。
 platform.developer.name=
 platform.developer.enable=true
-
-# 如果自动选择的本机网卡地址不能被 Dev 服务器访问，可填写服务器可直连的本机 IP。
-# Dev APISIX 必须能访问注册到 Nacos 的 IP 和服务端口，流量隔离才会真正生效。
-# platform.developer.instance-ip=

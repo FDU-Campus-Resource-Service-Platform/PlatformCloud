@@ -17,5 +17,3 @@ spring:
         enabled: false
 support:
   internal-token: test-internal-token
-identity:
-  service-url: http://localhost
