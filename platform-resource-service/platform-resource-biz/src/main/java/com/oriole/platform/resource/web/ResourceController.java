@@ -1,6 +1,7 @@
 package com.oriole.platform.resource.web;
 
 import com.oriole.platform.common.api.R;
+import com.oriole.platform.common.core.constant.CommonError;
 import com.oriole.platform.common.core.exception.ServiceException;
 import com.oriole.platform.common.security.exception.PermissionException;
 import com.oriole.platform.common.security.exception.PermissionError;
@@ -131,6 +132,20 @@ public class ResourceController {
             @PathVariable long roomId, @Valid @RequestBody SeatRequest request) {
         requirePermission(authorization, "resource:admin");
         return R.ok(resourceService.createSeat(roomId, request));
+    }
+
+    @GetMapping("/seats/active")
+    public R<List<SeatView>> activeSeats(@RequestParam("campusId") long campusId,
+            @RequestParam(value = "buildingId", required = false) Long buildingId,
+            @RequestParam(value = "floorId", required = false) Long floorId,
+            @RequestParam(value = "roomId", required = false) Long roomId,
+            @RequestParam(value = "seatType", required = false) String seatType,
+            @RequestParam(value = "seatId", required = false) Long seatId,
+            @RequestParam("afterId") long afterId, @RequestParam("limit") int limit) {
+        if (afterId < 0 || limit < 1 || limit > 101) {
+            throw new ServiceException(CommonError.REQUEST_PARAM_INVALID);
+        }
+        return R.ok(resourceService.activeSeats(campusId, buildingId, floorId, roomId, seatType, seatId, afterId, limit));
     }
 
     @GetMapping("/seats/search")

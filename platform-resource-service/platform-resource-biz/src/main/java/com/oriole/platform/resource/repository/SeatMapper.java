@@ -21,9 +21,15 @@ public interface SeatMapper extends BaseMapper<Seat> {
             "<if test='roomId != null'>AND r.id = #{roomId}</if>",
             "<if test=\"seatType != null and seatType != ''\">AND s.seat_type = #{seatType}</if>",
             "<if test=\"status != null and status != ''\">AND s.status = #{status}</if>",
-            "ORDER BY b.id, f.sort_order, r.code, s.code",
+            "<if test='seatId != null'>AND s.id = #{seatId}</if>",
+            "<choose><when test='afterId != null'>",
+            "AND s.id &gt; #{afterId} AND r.status = 'ACTIVE' AND b.status = 'ACTIVE'",
+            "AND EXISTS (SELECT 1 FROM resource_campuses c WHERE c.id = b.campus_id AND c.status = 'ACTIVE')",
+            "ORDER BY s.id LIMIT #{limit}",
+            "</when><otherwise>ORDER BY b.id, f.sort_order, r.code, s.code</otherwise></choose>",
             "</script>"})
     List<Seat> searchSeats(@Param("campusId") long campusId, @Param("buildingId") Long buildingId,
             @Param("floorId") Long floorId, @Param("roomId") Long roomId,
-            @Param("seatType") String seatType, @Param("status") String status);
+            @Param("seatType") String seatType, @Param("status") String status, @Param("seatId") Long seatId,
+            @Param("afterId") Long afterId, @Param("limit") Integer limit);
 }

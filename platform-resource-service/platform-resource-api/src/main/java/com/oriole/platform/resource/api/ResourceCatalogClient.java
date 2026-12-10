@@ -30,6 +30,15 @@ public interface ResourceCatalogClient {
     @GetMapping("/api/resources/rooms/{roomId}/seats")
     R<List<SeatView>> listSeats(@PathVariable("roomId") long roomId);
 
+    @GetMapping("/api/resources/seats/active")
+    R<List<SeatView>> activeSeats(@RequestParam("campusId") long campusId,
+            @RequestParam(value = "buildingId", required = false) Long buildingId,
+            @RequestParam(value = "floorId", required = false) Long floorId,
+            @RequestParam(value = "roomId", required = false) Long roomId,
+            @RequestParam(value = "seatType", required = false) String seatType,
+            @RequestParam(value = "seatId", required = false) Long seatId,
+            @RequestParam("afterId") long afterId, @RequestParam("limit") int limit);
+
     @GetMapping("/api/resources/seats/search")
     R<List<SeatView>> searchSeats(@RequestParam("campusId") long campusId,
             @RequestParam(value = "buildingId", required = false) Long buildingId,

@@ -154,10 +154,16 @@ public class ResourceService {
                 .stream().map(this::toSeatView).toList();
     }
 
+    public List<SeatView> activeSeats(long campusId, Long buildingId, Long floorId, Long roomId,
+            String seatType, Long seatId, long afterId, int limit) {
+        return seatMapper.searchSeats(campusId, buildingId, floorId, roomId, seatType, "ACTIVE", seatId, afterId, limit)
+                .stream().map(this::toSeatView).toList();
+    }
+
     public List<SeatView> searchSeats(long campusId, Long buildingId, Long floorId, Long roomId,
             String seatType, String status) {
         requireCampus(campusId);
-        return seatMapper.searchSeats(campusId, buildingId, floorId, roomId, seatType, status)
+        return seatMapper.searchSeats(campusId, buildingId, floorId, roomId, seatType, status, null, null, null)
                 .stream().map(this::toSeatView).toList();
     }
 
