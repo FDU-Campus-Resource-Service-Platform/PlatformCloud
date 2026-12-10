@@ -9,6 +9,7 @@ public enum BusinessDomain {
     IDENTITY,
     RESOURCE,
     SEAT,
+    CLASSROOM,
     SUPPORT,
     DOCUMENT,
     NOTE,
