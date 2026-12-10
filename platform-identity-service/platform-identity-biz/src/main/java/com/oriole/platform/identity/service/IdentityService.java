@@ -107,7 +107,11 @@ public class IdentityService {
                 new String[] {"identity:admin", "身份权限管理"},
                 new String[] {"resource:admin", "空间主数据管理"},
                 new String[] {"support:notification:read", "通知管理"},
-                new String[] {"support:audit:read", "操作审计查询"})) {
+                new String[] {"support:audit:read", "操作审计查询"},
+                new String[] {"maintenance:report", "物业故障报修"},
+                new String[] {"maintenance:dispatch", "物业工单派单"},
+                new String[] {"maintenance:operate", "物业工单维修"},
+                new String[] {"maintenance:accept", "物业工单验收"})) {
             IdentityPermission permission = permissionMapper.selectOne(
                     new QueryWrapper<IdentityPermission>().eq("code", definition[0]));
             if (permission == null) {

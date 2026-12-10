@@ -12,7 +12,7 @@ parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
 revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
 images = {}
-for service in ('identity', 'resource', 'support'):
+for service in ('identity', 'resource', 'support', 'maintenance'):
     image = f'{args.registry}/platform-{service}-service:{args.tag}'
     digests = json.loads(subprocess.check_output(['docker', 'image', 'inspect', image, '--format', '{{json .RepoDigests}}'], text=True))
     matches = [item for item in digests if item.startswith(image.rsplit(':', 1)[0] + '@sha256:')]

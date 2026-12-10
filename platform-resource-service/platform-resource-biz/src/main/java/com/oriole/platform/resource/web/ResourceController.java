@@ -126,6 +126,11 @@ public class ResourceController {
         return R.ok(resourceService.listSeats(roomId));
     }
 
+    @GetMapping("/rooms/{roomId}")
+    public R<RoomView> getRoom(@PathVariable long roomId) {
+        return R.ok(resourceService.getRoom(roomId));
+    }
+
     @PostMapping("/rooms/{roomId}/seats")
     public R<SeatView> createSeat(
             @RequestHeader(name = "Authorization", required = false) String authorization,

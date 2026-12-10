@@ -10,7 +10,10 @@ import org.springframework.context.annotation.Import;
 
 @SpringBootApplication
 @MapperScan("com.oriole.platform.seat.repository")
-@EnableFeignClients(basePackages = {"com.oriole.platform.identity.api", "com.oriole.platform.resource.api"})
+@EnableFeignClients(basePackages = {
+        "com.oriole.platform.identity.api",
+        "com.oriole.platform.resource.api"
+})
 @Import({SpringExceptionHandler.class, CommonPersistenceConfiguration.class})
 public class SeatApplication {
 

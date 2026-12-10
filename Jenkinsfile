@@ -26,7 +26,7 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    for service in identity resource support; do
+                    for service in identity resource support maintenance; do
                         docker build --build-arg JAVA_IMAGE="$JAVA_IMAGE" \
                           --build-arg MODULE_NAME="platform-$service-service/platform-$service-biz" \
                           --build-arg VCS_REF="${IMAGE_TAG#git-}" \
@@ -45,7 +45,7 @@ pipeline {
                         mkdir -p "$DOCKER_CONFIG"
                         trap 'rm -rf "$DOCKER_CONFIG"' EXIT
                         printf '%s' "$REGISTRY_PASSWORD" | docker login "$PLATFORM_REGISTRY" -u "$REGISTRY_USER" --password-stdin
-                        for service in identity resource support; do
+                        for service in identity resource support maintenance; do
                             docker push "$PLATFORM_REGISTRY/platform-$service-service:$IMAGE_TAG"
                         done
                         python3 scripts/release-manifest.py --registry "$PLATFORM_REGISTRY" --tag "$IMAGE_TAG" --output release.json
