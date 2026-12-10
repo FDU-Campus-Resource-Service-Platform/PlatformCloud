@@ -45,7 +45,6 @@ pipeline {
             steps {
                 script {
                     // 流水线工具来自任务固定的 SCM 版本，应用分支可独立选择。
-                    deleteDir()
                     checkout scm
                     writeFile file: '.ci-pipeline/release-manifest.py', text: readFile('scripts/release-manifest.py')
                     stash name: 'pipeline-tools', includes: '.ci-pipeline/release-manifest.py', useDefaultExcludes: false
