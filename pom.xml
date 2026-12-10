@@ -14,6 +14,9 @@
 
     <modules>
         <module>platform-common</module>
+        <module>platform-identity-service</module>
+        <module>platform-resource-service</module>
+        <module>platform-support-service</module>
         <module>platform-seat-service</module>
         <module>platform-classroom-service</module>
         <module>platform-maintenance-service</module>

@@ -42,3 +42,7 @@ Thumbs.db
 
 # 本地构建缓存
 .local/
+__pycache__/
+*.py[cod]
+.docker-auth/
+release.json

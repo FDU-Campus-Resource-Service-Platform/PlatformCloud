@@ -4,12 +4,8 @@
 
 ## 1. 现有体系
 
-- 所有错误码枚举实现 `IResult`。
-- `IResult` 包含 `code`、`ResultKey` 和 `msg`。
-- `ResultKey` 由 `BusinessDomain`、业务 Subject 和 `ErrorReason` 组成。
-- 公共框架错误放 `CommonError`。
-- 权限认证错误放 `PermissionError`，并通过 `PermissionException` 抛出。
-- 业务服务错误放对应服务的 `*Error` 枚举，例如 `UserError`、`ResourceError`、`DocumentError`、`NoteError`、`SkillError`、`FileStorageError`。
+- 错误枚举实现 `IResult`，包含数字 `code`、结构化 `ResultKey` 和面向用户的 `msg`；组合键为 `domain.subject.reason`。
+- 领域错误放对应服务的 `*Error` 枚举；通用框架和参数错误放 `CommonError`，认证/授权错误放 `PermissionError`。
 
 ## 2. 新增错误码
 
@@ -30,9 +26,9 @@
 
 ## 4. 异常抛出
 
-- 业务失败使用 `new ServiceException(SomeError.SOME_CONSTANT)`。
-- 需要补充上下文时使用 `ServiceException(IResult, String)`，补充信息应简短且不能包含敏感信息。
-- 权限认证失败使用 `PermissionException` / `PermissionError`。
+- 业务失败使用 `new ServiceException(SomeError.SOME_CONSTANT)`；需要上下文时传入消息，但不能包含敏感信息。
+- 通用认证和授权失败使用 `PermissionException` / `PermissionError`。
+- `ServiceException` 业务错误以 HTTP 200 返回 `R`；`PermissionException` 默认使用 HTTP 401，明确授权不足时使用 HTTP 403，均保持 `R` 响应结构。
 - 不用 `RuntimeException`、`IllegalStateException`、`IllegalArgumentException` 直接表达业务失败，除非该异常只在内部被立即捕获并转换。
 - 不吞掉业务异常；如果降级返回，必须按日志治理说明记录降级原因。
 
@@ -47,7 +43,7 @@
 ## 6. Review 检查清单
 
 - 新错误是否先搜索并确认无法复用现有枚举。
-- 业务失败是否通过 `ServiceException` 携带真实 `IResult`。
+- 业务失败是否通过 `ServiceException` 携带真实 `IResult`，并以 Wisepen `R` 返回结构序列化。
 - 权限失败是否使用权限异常体系。
 - 是否没有裸数字错误码、临时字符串错误或编造枚举。
 - OpenAPI `失败` 字段引用的枚举是否真实存在。

@@ -1,0 +1,94 @@
+package com.oriole.platform.support;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import com.oriole.platform.identity.api.IdentityAuthorizationClient;
+import com.oriole.platform.identity.api.IdentityModels.InternalAuthorizationResponse;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+class SupportApplicationTest {
+
+    @Autowired
+    private TestRestTemplate restTemplate;
+
+    @MockBean
+    private IdentityAuthorizationClient identityClient;
+
+    @Test
+    void healthEndpointIsAvailableAfterApplicationStarts() {
+        ResponseEntity<JsonNode> response =
+                restTemplate.getForEntity("/actuator/health", JsonNode.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().path("status").asText()).isEqualTo("UP");
+    }
+
+    @Test
+    void sendsAndReadsNotificationsAndRecordsSearchableAuditEvents() {
+        org.mockito.BDDMockito.given(identityClient.authorize(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString()))
+                .willAnswer(invocation -> {
+                    String authorization = invocation.getArgument(0);
+                    String permission = invocation.getArgument(1);
+                    long userId = authorization.contains("admin") ? 1L : 2L;
+                    java.util.Set<String> roles = authorization.contains("admin")
+                            ? java.util.Set.of("SYSTEM_ADMIN") : java.util.Set.of("STUDENT");
+                    boolean permitted = permission.equals("support:notification:read") || roles.contains("SYSTEM_ADMIN");
+                    return new InternalAuthorizationResponse(userId, authorization, roles,
+                            java.util.Set.of(permission), permitted);
+                });
+
+        org.springframework.http.HttpHeaders internalHeaders = new org.springframework.http.HttpHeaders();
+        internalHeaders.set("X-Platform-Internal-Token", "test-internal-token");
+        ResponseEntity<JsonNode> sent = restTemplate.exchange("/api/support/internal/notifications",
+                org.springframework.http.HttpMethod.POST,
+                new org.springframework.http.HttpEntity<>(java.util.Map.of(
+                        "recipientUserId", 2, "title", "预约提醒", "content", "你有一项预约待处理"), internalHeaders),
+                JsonNode.class);
+        assertThat(sent.getStatusCode()).isEqualTo(HttpStatus.OK);
+        long notificationId = sent.getBody().path("data").path("id").asLong();
+
+        org.springframework.http.HttpHeaders userHeaders = new org.springframework.http.HttpHeaders();
+        userHeaders.setBearerAuth("student-session");
+        ResponseEntity<JsonNode> inbox = restTemplate.exchange("/api/support/users/2/notifications",
+                org.springframework.http.HttpMethod.GET, new org.springframework.http.HttpEntity<>(userHeaders), JsonNode.class);
+        assertThat(inbox.getBody().path("data").size()).isEqualTo(1);
+        ResponseEntity<JsonNode> read = restTemplate.exchange(
+                "/api/support/users/2/notifications/" + notificationId + "/read",
+                org.springframework.http.HttpMethod.POST, new org.springframework.http.HttpEntity<>(userHeaders), JsonNode.class);
+        assertThat(read.getBody().path("data").path("status").asText()).isEqualTo("READ");
+
+        ResponseEntity<JsonNode> crossUser = restTemplate.exchange("/api/support/users/1/notifications",
+                org.springframework.http.HttpMethod.GET, new org.springframework.http.HttpEntity<>(userHeaders), JsonNode.class);
+        assertThat(crossUser.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(crossUser.getBody().path("code").asInt()).isEqualTo(6112);
+        assertThat(crossUser.getBody().path("code").asInt()).isEqualTo(6112);
+
+        restTemplate.exchange("/api/support/internal/audit-events", org.springframework.http.HttpMethod.POST,
+                new org.springframework.http.HttpEntity<>(java.util.Map.of(
+                        "actorUserId", 2, "actorName", "student-1", "moduleCode", "M1",
+                        "actionCode", "RESERVATION_CREATED", "targetType", "SEAT",
+                        "targetId", "101", "outcome", "SUCCESS",
+                        "occurredAt", java.time.LocalDateTime.of(2026, 12, 10, 10, 0).toString()), internalHeaders),
+                JsonNode.class);
+
+        org.springframework.http.HttpHeaders adminHeaders = new org.springframework.http.HttpHeaders();
+        adminHeaders.setBearerAuth("admin-session");
+        ResponseEntity<JsonNode> audits = restTemplate.exchange(
+                "/api/support/audit-events?moduleCode=M1&actionCode=RESERVATION_CREATED",
+                org.springframework.http.HttpMethod.GET, new org.springframework.http.HttpEntity<>(adminHeaders), JsonNode.class);
+        assertThat(audits.getBody().path("data").size()).isEqualTo(1);
+        assertThat(audits.getBody().path("data").get(0).path("targetId").asText()).isEqualTo("101");
+    }
+}

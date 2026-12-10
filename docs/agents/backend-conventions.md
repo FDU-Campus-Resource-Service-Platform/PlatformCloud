@@ -49,9 +49,10 @@
 
 ## 6. 错误与异常
 
-- 业务失败使用 `ServiceException` 携带真实存在的 `IResult` 枚举。
-- 权限认证失败使用现有 `PermissionException` / `PermissionError` 体系。
-- 不硬编码裸数字错误码，不返回临时字符串错误，不编造不存在的错误枚举。
+- 业务失败使用 `ServiceException` 携带当前服务实现的 `IResult` 错误枚举。
+- 通用认证与授权失败使用 `PermissionException` / `PermissionError`；请求格式错误使用 `CommonError`。
+- 成功和业务失败使用 Wisepen 的统一 `R` 结构：整数 `code`、`domain.subject.reason` 形式的 `key`、`msg` 和 `data`。
+- 不返回临时字符串错误，不编造不存在的错误枚举。
 - catch 后继续抛出时默认不重复打日志；降级返回或吞掉异常时必须按日志治理文档记录原因。
 
 ## 7. 注释
