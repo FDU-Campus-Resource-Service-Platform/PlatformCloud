@@ -14,9 +14,9 @@ PlatformCloud 使用 Maven 聚合工程及 `api` / `biz` 组织方式。JDK 21�
 | `platform-classroom-service` | M2 整教室预约与审批，包含 `platform-classroom-api` 和 `platform-classroom-biz` |
 | `platform-maintenance-service` | M3 物业报修工单，包含 `platform-maintenance-api` 和 `platform-maintenance-biz` |
 
-当前根工程包含一个 common、三个 D 层服务和 M1/M2/M3 三个业务服务。D 层提供身份/RBAC、空间和座位静态主数据、通知及操作审计能力；M1 已接入座位搜索与时段预约，M2/M3 保留骨架。`platform-common` 是共享代码库，不单独运行或注册到 Nacos。
+当前根工程包含一个 common、三个 D 层服务和 M1/M2/M3 三个业务服务。D 层提供身份/RBAC、空间和座位静态主数据、通知及操作审计能力；M1 已接入座位搜索与时段预约，M3 首版工单流程和维修房间封锁接入正在当前功能分支实现，M2 保留骨架。M3 改动尚未合并或部署。`platform-common` 是共享代码库，不单独运行或注册到 Nacos。
 
-各 `*-api` 子模块维护对外 DTO 和 Feign 契约；`*-biz` 子模块维护 Controller、Service、MyBatis Mapper、Flyway 迁移和服务配置。公共协议沿用 Wisepen：`platform-common` 提供 `R`、`PageR`、`IResult`、`ResultKey`、通用错误和 Spring 异常处理；身份、资源和支撑服务各自维护领域错误枚举。
+各 `*-api` 子模块维护对外 DTO 和 Feign 契约；`*-biz` 子模块维护 Controller、Service、MyBatis Mapper、Flyway 迁移和服务配置。公共协议沿用 Wisepen：`platform-common` 提供 `R`、`PageR`、`IResult`、`ResultKey`、通用错误和 Spring 异常处理；身份、资源、支撑和 M3 服务各自维护领域错误枚举。M3 需求与跨模块验收记录见 [M3 需求细化与验收](docs/requirements/m3-maintenance.md)。
 
 ## 项目约定
 
@@ -66,7 +66,7 @@ M1/M2/M3 默认端口为 18081、18082、18083；D 身份、资源、支撑服�
 2. 复制 `.env.example` 为 `.env`，只填写 Nacos 地址、用户名、密码、命名空间和 Spring profile；数据库地址、账号密码、服务调用 URL 和端口全部从 Nacos YAML 获取。
 3. 安装 IDEA EnvFile 插件，使用共享 `IdentityApplication`、`ResourceApplication`、`SupportApplication` 启动项读取 `.env`。
 4. 个人电脑服务需要接收由网关路由的请求时，复制 `dev.properties.example` 为 `dev.properties` 并填写唯一的开发者标识；DEV 服务器必须能访问该电脑注册的 IP 和端口。没有个人实例时，请求回退 DEV 公共服务。个人网络通道尚需按成员网络配置，Nacos 注册不会打通 NAT。
-5. 在 `feature/<任务>` 分支实现 M1/M2/M3，复用 D 层 `*-api` 契约，通过 PR 合并。当前 D 底座可供调用，M1 搜索与预约的联调方式见下文，M2/M3 仍是骨架。
+5. 在 `feature/<任务>` 分支实现 M1/M2/M3，复用 D 层 `*-api` 契约，通过 PR 合并。当前 D 底座可供调用，M1 搜索与预约的联调方式见下文，M2 仍待开发，M3 首版代码仍待评审和合并。
 
 DEV API 入口为 `http://113.44.243.40`，资源查询示例 `GET /api/resources/campuses`。身份登录 `POST /api/identity/login`，通知与审计使用 `/api/support/*`。初始管理员账号由管理员单独分发；公共服务数据不会在个人服务启动时重新初始化。
 
@@ -81,10 +81,11 @@ M1 使用 D 身份服务的 `/api/identity/me` 获取当前用户，从资源服
 | `GET /api/seat/search` | 必填 `campusId`、`startsAt`、`endsAt`。可选 `buildingId`、`floorId`、`roomId`、`seatType`。返回 `seats` 和 `nextAfterId`。下一页将游标传入 `afterId`，直到没有游标。每次扫描 `size` 个候选座位，默认 50，最多 100。整页均被预约时也应继续按游标翻页。 |
 | `POST /api/seat/reservations` | Bearer 登录，JSON 包含 `campusId`、`seatId`、`startsAt`、`endsAt`。成功返回预约 ID、用户、座位和时段。同一用户重试相同预约返回原记录，重叠占用返回业务码 7113。 |
 | `GET /api/seat/reservations/mine` | Bearer 登录，只返回自己的记录，按开始时间倒序。可传 `page`（从 1 开始）与 `size`（默认 20，最多 100）。 |
+| `POST /api/seat/internal/room-availability-blocks` | M3 内部调用，使用 `X-Platform-Internal-Token`。请求含 `roomId`、`sourceType`、`sourceId`、递增 `version` 和 `blocked`。同来源重复请求幂等，旧版本忽略；多个来源分别保留，任一来源仍封锁时整间房都不可搜索和预约。 |
 
 时间使用北京时间，如 `2027-01-05T09:00:00`。首版接受未来的自选时段，精确到秒，前一笔的结束时间可以等于后一笔的开始时间。
 
-联调时先更新 D 资源服务，再启动 M1。在 Nacos 的 `platform-seat-service-<profile>.yaml` 中提供 M1 专用 MySQL 库的 `spring.datasource` 配置，以及指向 D 服务或网关的 `identity.service-url` 和 `resource.service-url`。Flyway 启动时创建预约表和锁表。
+联调时先更新 D 资源服务，再启动 M1。在 Nacos 的 `platform-seat-service-<profile>.yaml` 中提供 M1 专用 MySQL 库的 `spring.datasource` 配置，以及指向 D 服务或网关的 `identity.service-url` 和 `resource.service-url`；M3 房间封锁接口还需提供 `seat.integration-token`。Flyway 启动时创建预约表、座位锁和房间来源封锁表。预约写入与封锁更新共享房间锁，避免两者并发时新预约绕过已提交的封锁。
 
 ## 镜像与流水线
 
@@ -95,7 +96,7 @@ bash ./mvnw --batch-mode --no-transfer-progress clean verify
 docker build --build-arg MODULE_NAME=platform-identity-service/platform-identity-biz -t platform-identity:local .
 ```
 
-`platform-common` 打包进依赖它的服务，不单独部署。`Jenkinsfile` 负责测试、构建三个 D 镜像、推送镜像仓库并归档包含镜像 digest 的 `release.json`；勾选 `DEPLOY_DEV` 后调用 Platform-Deploy 发布任务。TEST/PROD 使用同一份已验收发布记录。正式环境服务器和中间件不由后端构建任务初始化。
+`platform-common` 打包进依赖它的服务，不单独部署。`Jenkinsfile` 负责测试、构建三个 D 镜像和 M3 镜像、推送镜像仓库并归档包含镜像 digest 的 `release.json`；勾选 `DEPLOY_DEV` 后调用 Platform-Deploy 发布任务。M3 发布接入尚未合并、构建或部署。TEST/PROD 使用同一份已验收发布记录。正式环境服务器和中间件不由后端构建任务初始化。
 
 基础设施、应用 Compose、Nacos/APISIX、环境切换和发布/回退命令见 [Platform-Deploy](https://github.com/FDU-Campus-Resource-Service-Platform/Platform-Deploy)。仓库只提交 `.env.example` 和 `dev.properties.example`，本机真实文件保持 Git 忽略。
 

@@ -160,6 +160,10 @@ public class ResourceService {
                 .stream().map(this::toSeatView).toList();
     }
 
+    public RoomView getRoom(long roomId) {
+        return toRoomView(requireRoom(roomId));
+    }
+
     public List<SeatView> searchSeats(long campusId, Long buildingId, Long floorId, Long roomId,
             String seatType, String status) {
         requireCampus(campusId);

@@ -10,6 +10,7 @@ public enum BusinessDomain {
     RESOURCE,
     SEAT,
     SUPPORT,
+    MAINTENANCE,
     DOCUMENT,
     NOTE,
     AI_RESOURCE,
