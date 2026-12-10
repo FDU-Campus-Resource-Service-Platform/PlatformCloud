@@ -15,5 +15,3 @@ spring:
         enabled: false
       discovery:
         enabled: false
-identity:
-  service-url: http://localhost

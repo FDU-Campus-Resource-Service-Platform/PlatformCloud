@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 
-@FeignClient(name = "platform-support-service", url = "${support.service-url:}")
+@FeignClient(name = "platform-support-service")
 public interface SupportClient {
 
     @PostMapping("/api/support/internal/notifications")

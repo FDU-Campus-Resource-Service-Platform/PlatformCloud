@@ -67,11 +67,11 @@ public class DeveloperIsolationEnvironmentPostProcessor
         properties.put("spring.cloud.nacos.discovery.enabled", true);
         properties.put("spring.cloud.nacos.discovery.register-enabled", true);
         properties.put("spring.cloud.nacos.discovery.metadata.developer", name);
+        // 相同回环地址和端口在共享 group 会互相覆盖；只隔离服务发现，配置 group 不变。
+        properties.put("spring.cloud.nacos.discovery.group", "DEVELOPER_" + name);
 
-        String instanceIp = fileProperties.getProperty("platform.developer.instance-ip", "").trim();
-        if (StringUtils.hasText(instanceIp)) {
-            properties.put("spring.cloud.nacos.discovery.ip", instanceIp);
-        }
+        // 个人实例仅供同一台电脑上的微服务访问，服务器不回调个人实例。
+        properties.put("spring.cloud.nacos.discovery.ip", "127.0.0.1");
         environment.getPropertySources().addFirst(new MapPropertySource("platformDeveloperProperties", properties));
     }
 
