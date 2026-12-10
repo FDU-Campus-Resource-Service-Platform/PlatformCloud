@@ -20,6 +20,9 @@ class ResourceApplicationTest {
     @Autowired
     private TestRestTemplate restTemplate;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @MockBean
     private IdentityAuthorizationClient identityClient;
 
@@ -68,6 +71,12 @@ class ResourceApplicationTest {
         assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(result.getBody().path("data").size()).isEqualTo(1);
         assertThat(result.getBody().path("data").get(0).path("code").asText()).isEqualTo("A01");
+        String activeQuery = "/api/resources/seats/active?campusId=" + campusId
+                + "&seatId=" + seat.path("data").path("id").asLong() + "&afterId=0&limit=1";
+        assertThat(restTemplate.getForObject(activeQuery, JsonNode.class).at("/data/0/code").asText()).isEqualTo("A01");
+        jdbc.update("UPDATE resource_rooms SET status = 'INACTIVE' WHERE id = ?", roomId);
+        assertThat(restTemplate.getForObject(activeQuery, JsonNode.class).path("data").size()).isZero();
+
         org.mockito.BDDMockito.then(identityClient).should(org.mockito.Mockito.times(5))
                 .authorize(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("resource:admin"));
     }

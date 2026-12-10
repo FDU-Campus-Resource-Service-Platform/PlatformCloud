@@ -8,6 +8,7 @@ public enum BusinessDomain {
     SYSTEM,
     IDENTITY,
     RESOURCE,
+    SEAT,
     SUPPORT,
     DOCUMENT,
     NOTE,
