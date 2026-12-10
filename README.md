@@ -6,20 +6,23 @@ PlatformCloud 使用 Maven 聚合工程及 `api` / `biz` 组织方式。JDK 21�
 
 | 目录 | 职责 |
 | --- | --- |
-| `platform-common` | 公共基础模块 |
+| `platform-common` | 跨服务稳定复用的公共代码库，不单独部署 |
+| `platform-identity-service` | D 层身份与权限服务，包含 `platform-identity-api` 和 `platform-identity-biz` |
+| `platform-resource-service` | D 层空间主数据服务，包含 `platform-resource-api` 和 `platform-resource-biz` |
+| `platform-support-service` | D 层通知与操作审计服务，首版共用部署单元，包含 `platform-support-api` 和 `platform-support-biz` |
 | `platform-seat-service` | M1 自习座位预约，包含 `platform-seat-api` 和 `platform-seat-biz` |
 | `platform-classroom-service` | M2 整教室预约与审批，包含 `platform-classroom-api` 和 `platform-classroom-biz` |
 | `platform-maintenance-service` | M3 物业报修工单，包含 `platform-maintenance-api` 和 `platform-maintenance-biz` |
 
-当前为一个 common 加三个业务服务；D 的公共职责由公共模块与各服务后续分工承接，没有独立 system 服务。
+当前根工程包含一个 common、三个 D 层服务和 M1/M2/M3 三个业务服务。D 层提供身份/RBAC、空间和座位静态主数据、通知及操作审计能力；M1/M2/M3 的既有功能骨架未在本轮改动。`platform-common` 是共享代码库，不单独运行或注册到 Nacos。
 
-各 API 包只建到 `com.oriole.platform.<domain>.api`，不预建 `constant`、`domain`、`enums`、`validation` 等具体子包。Biz 只保留启动类、基础配置与健康检查测试。
+各 `*-api` 子模块维护对外 DTO 和 Feign 契约；`*-biz` 子模块维护 Controller、Service、MyBatis Mapper、Flyway 迁移和服务配置。公共协议沿用 Wisepen：`platform-common` 提供 `R`、`PageR`、`IResult`、`ResultKey`、通用错误和 Spring 异常处理；身份、资源和支撑服务各自维护领域错误枚举。
 
 ## 项目约定
 
-`AGENTS.md` 与 `docs/agents/` 使用 PlatformCloud 项目名称，模块边界和验证命令对应当前一个 common 加三个业务服务；其余编码、日志、错误码和 OpenAPI 约定沿用参考规范。文档中的框架类型与注解须在代码中实际存在后使用，不能视为已经实现。
+`AGENTS.md` 与 `docs/agents/` 使用 PlatformCloud 项目名称，模块边界和验证命令对应当前 Maven 工程；其余编码、日志、错误码和 OpenAPI 约定沿用参考规范。文档中的框架类型与注解须在代码中实际存在后使用，不能视为已经实现。
 
-`docs/questionnaire-structure.md` 是初始化时保留的外部问卷结构参考，不属于本项目的业务实现。
+部署及环境文档统一维护在 [Platform-Deploy](https://github.com/FDU-Campus-Resource-Service-Platform/Platform-Deploy)。`docs/agents/` 保留后端代码协作规范。
 
 根 POM 沿用参考项目的 Spring Boot 3.2.4、Spring Cloud 2023.0.1、Spring Cloud Alibaba 2023.0.1.0 和相关依赖版本；构建插件显式指定版本，确保 Spring Boot 打包和 JUnit 5 测试可执行。
 
@@ -39,7 +42,15 @@ Linux / macOS：
 bash ./mvnw --batch-mode --no-transfer-progress clean verify
 ```
 
-构建后分别启动：
+构建后可分别启动六个运行服务。三个 D 服务启动命令为：
+
+```text
+java -jar platform-identity-service/platform-identity-biz/target/platform-identity-biz-1.0.0.jar
+java -jar platform-resource-service/platform-resource-biz/target/platform-resource-biz-1.0.0.jar
+java -jar platform-support-service/platform-support-biz/target/platform-support-biz-1.0.0.jar
+```
+
+三个 M 服务启动命令为：
 
 ```text
 java -jar platform-seat-service/platform-seat-biz/target/platform-seat-biz-1.0.0.jar
@@ -47,7 +58,30 @@ java -jar platform-classroom-service/platform-classroom-biz/target/platform-clas
 java -jar platform-maintenance-service/platform-maintenance-biz/target/platform-maintenance-biz-1.0.0.jar
 ```
 
-默认端口为 18081、18082、18083，健康端点均为 `/actuator/health`。这些端点只用于验证应用启动，业务、数据库、鉴权与实际跨服务集成尚未实现。
+M1/M2/M3 默认端口为 18081、18082、18083；D 身份、资源、支撑服务默认端口为 18084、18085、18086。健康端点均为 `/actuator/health`。三个 D 服务使用 MyBatis Plus 和 Flyway；DEV 的服务连接配置由各自 Nacos Data ID 提供。API 契约和启动配置见 `*-api` / `*-biz` 模块及 [部署仓库](https://github.com/FDU-Campus-Resource-Service-Platform/Platform-Deploy)。三个 D 服务已部署在 DEV；APISIX 路由 `/api/identity/*`、`/api/resources/*`、`/api/support/*` 指向对应 Nacos 服务实例。
+
+## 团队开始开发
+
+1. 克隆本仓库，在 IDEA 导入根 `pom.xml`，使用 JDK 21。
+2. 复制 `.env.example` 为 `.env`，填管理员分发的 Nacos 凭证；数据库连接凭证和内部 Token 从 Nacos 获取。
+3. 安装 IDEA EnvFile 插件，使用共享 `IdentityApplication`、`ResourceApplication`、`SupportApplication` 启动项读取 `.env`。
+4. 个人电脑服务需要接收由网关路由的请求时，复制 `dev.properties.example` 为 `dev.properties` 并填写唯一的开发者标识；DEV 服务器必须能访问该电脑注册的 IP 和端口。没有个人实例时，请求回退 DEV 公共服务。个人网络通道尚需按成员网络配置，Nacos 注册不会打通 NAT。
+5. 在 `feature/<任务>` 分支实现 M1/M2/M3，复用 D 层 `*-api` 契约，通过 PR 合并。当前 D 底座可供调用，M1/M2/M3 仍是骨架。
+
+DEV API 入口为 `http://113.44.243.40`，资源查询示例 `GET /api/resources/campuses`。身份登录 `POST /api/identity/login`，通知与审计使用 `/api/support/*`。初始管理员账号由管理员单独分发；公共服务数据不会在个人服务启动时重新初始化。
+
+## 镜像与流水线
+
+根 `Dockerfile` 由全部 Java 服务共用。构建前先运行 Maven 测试与打包：
+
+```bash
+bash ./mvnw --batch-mode --no-transfer-progress clean verify
+docker build --build-arg MODULE_NAME=platform-identity-service/platform-identity-biz -t platform-identity:local .
+```
+
+`platform-common` 打包进依赖它的服务，不单独部署。`Jenkinsfile` 负责测试、构建三个 D 镜像、推送镜像仓库并归档包含镜像 digest 的 `release.json`；勾选 `DEPLOY_DEV` 后调用 Platform-Deploy 发布任务。TEST/PROD 使用同一份已验收发布记录。正式环境服务器和中间件不由后端构建任务初始化。
+
+基础设施、应用 Compose、Nacos/APISIX、环境切换和发布/回退命令见 [Platform-Deploy](https://github.com/FDU-Campus-Resource-Service-Platform/Platform-Deploy)。仓库只提交 `.env.example` 和 `dev.properties.example`，本机真实文件保持 Git 忽略。
 
 ## IDEA 包显示
 

@@ -1,0 +1,2 @@
+com.oriole.platform.common.developer.DeveloperIsolationAutoConfiguration
+com.oriole.platform.common.developer.DeveloperFeignAutoConfiguration
