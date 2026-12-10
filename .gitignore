@@ -45,4 +45,5 @@ Thumbs.db
 __pycache__/
 *.py[cod]
 .docker-auth/
+.ci-pipeline/
 release.json
