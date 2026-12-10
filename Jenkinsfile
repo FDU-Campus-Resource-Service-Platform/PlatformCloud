@@ -9,20 +9,30 @@ pipeline {
     parameters {
         string(name: 'GIT_REF', defaultValue: 'main', description: '构建分支或 Git 提交')
         booleanParam(name: 'PUBLISH_IMAGES', defaultValue: true, description: '测试通过后推送镜像')
-        booleanParam(name: 'DEPLOY_DEV', defaultValue: false, description: '发布镜像后更新 DEV；TEST/PROD 在部署任务中晋级')
+        choice(name: 'DEPLOY_ENVIRONMENT', choices: ['none', 'dev', 'test', 'prod'], description: 'none 仅构建；dev/test 构建后部署；prod 发布 TEST 当前版本，不重新构建')
     }
     environment {
         MAVEN_ARGS = '--settings /var/jenkins_home/.m2/settings.xml -Dmaven.repo.local=/var/jenkins_home/.m2/repository'
     }
     stages {
+        stage('Validate selection') {
+            steps {
+                script {
+                    if (params.DEPLOY_ENVIRONMENT in ['dev', 'test'] && !params.PUBLISH_IMAGES) {
+                        error('部署 DEV/TEST 时请勾选 PUBLISH_IMAGES')
+                    }
+                }
+            }
+        }
         stage('Compile and test') {
+            when { expression { params.DEPLOY_ENVIRONMENT != 'prod' } }
             steps {
                 sh 'bash ./mvnw --batch-mode --no-transfer-progress clean verify'
                 script { env.IMAGE_TAG = 'git-' + sh(script: 'git rev-parse HEAD', returnStdout: true).trim() }
             }
         }
         stage('Build service images') {
-            when { expression { params.PUBLISH_IMAGES } }
+            when { expression { params.PUBLISH_IMAGES && params.DEPLOY_ENVIRONMENT != 'prod' } }
             steps {
                 sh '''
                     set -eu
@@ -36,7 +46,7 @@ pipeline {
             }
         }
         stage('Publish images and manifest') {
-            when { expression { params.PUBLISH_IMAGES } }
+            when { expression { params.PUBLISH_IMAGES && params.DEPLOY_ENVIRONMENT != 'prod' } }
             steps {
                 withCredentials([usernamePassword(credentialsId: 'platform-registry', usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
                     sh '''#!/bin/bash
@@ -54,12 +64,12 @@ pipeline {
                 archiveArtifacts artifacts: 'release.json', fingerprint: true
             }
         }
-        stage('Deploy DEV') {
-            when { expression { params.PUBLISH_IMAGES && params.DEPLOY_DEV } }
+        stage('Deploy selected environment') {
+            when { expression { params.DEPLOY_ENVIRONMENT != 'none' } }
             steps {
                 build job: 'Platform-Deploy', wait: true, parameters: [
-                    string(name: 'ENVIRONMENT', value: 'dev'),
-                    string(name: 'RELEASE_URL', value: "${env.BUILD_URL}artifact/release.json"),
+                    string(name: 'ENVIRONMENT', value: params.DEPLOY_ENVIRONMENT),
+                    string(name: 'RELEASE_URL', value: params.DEPLOY_ENVIRONMENT == 'prod' ? '' : "${env.BUILD_URL}artifact/release.json"),
                     string(name: 'GIT_REF', value: 'main')
                 ]
             }
