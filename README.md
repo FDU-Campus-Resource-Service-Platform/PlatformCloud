@@ -63,12 +63,14 @@ M1/M2/M3 默认端口为 18081、18082、18083；D 身份、资源、支撑服�
 ## 团队开始开发
 
 1. 克隆本仓库，在 IDEA 导入根 `pom.xml`，使用 JDK 21。
-2. 复制 `.env.example` 为 `.env`，填管理员分发的 Nacos 凭证；数据库连接凭证和内部 Token 从 Nacos 获取。
+2. 复制 `.env.example` 为 `.env`，只填写 Nacos 地址、用户名、密码、命名空间和 Spring profile；数据库地址、账号密码、服务调用 URL 和端口全部从 Nacos YAML 获取。
 3. 安装 IDEA EnvFile 插件，使用共享 `IdentityApplication`、`ResourceApplication`、`SupportApplication` 启动项读取 `.env`。
 4. 个人电脑服务需要接收由网关路由的请求时，复制 `dev.properties.example` 为 `dev.properties` 并填写唯一的开发者标识；DEV 服务器必须能访问该电脑注册的 IP 和端口。没有个人实例时，请求回退 DEV 公共服务。个人网络通道尚需按成员网络配置，Nacos 注册不会打通 NAT。
 5. 在 `feature/<任务>` 分支实现 M1/M2/M3，复用 D 层 `*-api` 契约，通过 PR 合并。当前 D 底座可供调用，M1/M2/M3 仍是骨架。
 
 DEV API 入口为 `http://113.44.243.40`，资源查询示例 `GET /api/resources/campuses`。身份登录 `POST /api/identity/login`，通知与审计使用 `/api/support/*`。初始管理员账号由管理员单独分发；公共服务数据不会在个人服务启动时重新初始化。
+
+本机使用 `SPRING_PROFILES_ACTIVE=dev`，从 Nacos 读取 `platform-identity-service-dev.yaml`、`platform-resource-service-dev.yaml`、`platform-support-service-dev.yaml`，其中直接填写开发服公网数据库与网关地址。容器由 Compose 设置 `prod`，读取对应 `*-prod.yaml`，其中直接填写 `mysql:3306`、`http://apisix:9080` 等容器网络地址。这里的 dev/prod 表示运行方式，三台 DEV/TEST/PROD 服务器由各自独立的 Nacos 区分。发布后的 Nacos YAML 均为完整配置，不要求 Java 进程从 `.env` 补充业务字段。
 
 ## 镜像与流水线
 

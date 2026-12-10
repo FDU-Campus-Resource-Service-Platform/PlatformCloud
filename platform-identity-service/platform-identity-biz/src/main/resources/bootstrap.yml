@@ -6,7 +6,7 @@ spring:
   cloud:
     nacos:
       config:
-        enabled: ${NACOS_CONFIG_ENABLED:false}
+        enabled: true
         server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
         username: ${NACOS_USERNAME:nacos}
         password: ${NACOS_PASSWORD:nacos}
@@ -14,7 +14,7 @@ spring:
         group: DEFAULT_GROUP
         file-extension: yaml
         extension-configs:
-          - data-id: platform-identity-service.yaml
+          - data-id: platform-identity-service-${spring.profiles.active}.yaml
             group: DEFAULT_GROUP
             refresh: true
       inetutils:
@@ -23,10 +23,10 @@ spring:
           - vEthernet.*
           - docker0
       discovery:
-        enabled: ${NACOS_DISCOVERY_ENABLED:false}
+        enabled: true
         server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
         username: ${NACOS_USERNAME:nacos}
         password: ${NACOS_PASSWORD:nacos}
         namespace: ${NACOS_NAMESPACE:}
         group: DEFAULT_GROUP
-        register-enabled: ${NACOS_DISCOVERY_REGISTER_ENABLED:false}
+        register-enabled: false
