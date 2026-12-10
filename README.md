@@ -95,7 +95,7 @@ bash ./mvnw --batch-mode --no-transfer-progress clean verify
 docker build --build-arg MODULE_NAME=platform-identity-service/platform-identity-biz -t platform-identity:local .
 ```
 
-`platform-common` 打包进依赖它的服务，不单独部署。`Jenkinsfile` 负责测试、构建三个 D 镜像、推送镜像仓库并归档包含镜像 digest 的 `release.json`；勾选 `DEPLOY_DEV` 后调用 Platform-Deploy 发布任务。TEST/PROD 使用同一份已验收发布记录。正式环境服务器和中间件不由后端构建任务初始化。
+`platform-common` 打包进依赖它的服务，不单独部署。`Jenkinsfile` 负责测试、构建三个 D 镜像、推送镜像仓库并归档包含镜像 digest 的 `release.json`；选择 `DEPLOY_ENVIRONMENT=dev/test` 后自动调用所选环境的 Platform-Deploy 发布任务；选择 `none` 仅构建；选择 `prod` 时跳过重新构建，读取 TEST 当前版本并经人工确认发布相同镜像。正式环境服务器和中间件不由后端构建任务初始化。
 
 基础设施、应用 Compose、Nacos/APISIX、环境切换和发布/回退命令见 [Platform-Deploy](https://github.com/FDU-Campus-Resource-Service-Platform/Platform-Deploy)。仓库只提交 `.env.example` 和 `dev.properties.example`，本机真实文件保持 Git 忽略。
 
