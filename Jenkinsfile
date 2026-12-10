@@ -14,7 +14,6 @@ pipeline {
         booleanParam(name: 'DEPLOY_IDENTITY_SERVICE', defaultValue: true, description: '构建并按需部署 D 身份权限服务')
         booleanParam(name: 'DEPLOY_RESOURCE_SERVICE', defaultValue: true, description: '构建并按需部署 D 空间资源服务')
         booleanParam(name: 'DEPLOY_SUPPORT_SERVICE', defaultValue: true, description: '构建并按需部署 D 通知审计服务；PROD 忽略三项服务勾选')
-        string(name: 'DEPLOY_CONFIG_REF', defaultValue: env.PLATFORM_DEPLOY_CONFIG_REF ?: 'main', description: 'Platform-Deploy 配置版本，使用管理员设置的默认版本即可')
     }
     environment {
         MAVEN_ARGS = '--settings /var/jenkins_home/.m2/settings.xml -Dmaven.repo.local=/var/jenkins_home/.m2/repository'
@@ -99,7 +98,7 @@ pipeline {
                 build job: 'Platform-Deploy', wait: true, parameters: [
                     string(name: 'ENVIRONMENT', value: params.DEPLOY_ENVIRONMENT),
                     string(name: 'RELEASE_URL', value: params.DEPLOY_ENVIRONMENT == 'prod' ? '' : "${env.BUILD_URL}artifact/release.json"),
-                    string(name: 'GIT_REF', value: params.DEPLOY_CONFIG_REF)
+                    string(name: 'GIT_REF', value: env.PLATFORM_DEPLOY_CONFIG_REF ?: 'main')
                 ]
             }
         }

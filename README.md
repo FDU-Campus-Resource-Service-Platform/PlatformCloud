@@ -97,7 +97,7 @@ docker build --build-arg MODULE_NAME=platform-identity-service/platform-identity
 
 `platform-common` 打包进依赖它的服务，不单独部署。Jenkins `PlatformCloud` 任务通过 `GIT_REF` 选择应用分支，通过三个 `DEPLOY_*_SERVICE` 勾选 D 服务，通过 `DEPLOY_ENVIRONMENT` 选择只构建、部署 DEV、部署 TEST 或晋级 PROD。`PUBLISH_IMAGES=false` 仍构建本地镜像，但不推送和部署；部署 DEV/TEST 必须推送镜像。编译测试覆盖全仓，镜像只构建勾选的服务。
 
-后端流水线定义和发布工具固定来源于管理员配置的 SCM 版本，`GIT_REF` 只决定应用代码，避免切换旧分支时恢复旧任务参数。`DEPLOY_CONFIG_REF` 指定独立部署仓库版本，通常为 main。部分发布归档仅包含所选镜像；部署端保留未选服务版本，并保存完整镜像集合及每个服务的 Git 提交。首次环境发布必须勾选全部三个 D 服务。common 修改需要同时勾选所有受影响服务，平台不自动推断依赖。
+后端流水线定义和发布工具固定来源于管理员配置的 SCM 版本，`GIT_REF` 只决定应用代码，避免切换旧分支时恢复旧任务参数。部署仓库版本由管理员通过 `PLATFORM_DEPLOY_CONFIG_REF` 固定，日常构建页面不再提供该参数。部分发布归档仅包含所选镜像；部署端保留未选服务版本，并保存完整镜像集合及每个服务的 Git 提交。首次环境发布必须勾选全部三个 D 服务。common 修改需要同时勾选所有受影响服务，平台不自动推断依赖。
 
 PROD 使用 TEST 当前完整部署记录，忽略服务勾选，不重新构建。发布前显示整套镜像并等待人工确认，确认后再次读取 TEST 记录核对；生产镜像及各服务源码版本必须与 TEST 一致。正式环境服务器和中间件不由后端构建任务初始化。
 
