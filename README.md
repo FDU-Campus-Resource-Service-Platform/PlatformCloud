@@ -65,7 +65,7 @@ M1/M2/M3 默认端口为 18081、18082、18083；D 身份、资源、支撑服�
 1. 克隆本仓库，在 IDEA 导入根 `pom.xml`，使用 JDK 21。
 2. 复制 `.env.example` 为 `.env`，只填写 Nacos 地址、用户名、密码、命名空间和 Spring profile；数据库地址、账号密码、服务调用 URL 和端口全部从 Nacos YAML 获取。
 3. 安装 IDEA EnvFile 插件，使用共享 `IdentityApplication`、`ResourceApplication`、`SupportApplication` 启动项读取 `.env`。
-4. 复制 `dev.properties.example` 为 `dev.properties` 并填写唯一的开发者标识；同一台电脑上的各服务使用同一标识。个人实例以 `127.0.0.1` 注册到 DEV Nacos，Feign 按服务名直接调用自己的实例。本机联调需启动调用链依赖的服务，缺少个人实例时返回不可用，不回退服务器或其他开发者实例。DEV 网关和容器只访问无 developer 标签的公共实例。
+4. 复制 `dev.properties.example` 为 `dev.properties` 并填写唯一的开发者标识；同一台电脑上的各服务使用同一标识。个人实例以 `127.0.0.1` 注册到 DEV Nacos 的 `DEVELOPER_<标识>` 服务发现 group，Feign 按服务名直接调用自己的实例。配置 YAML 仍从 `DEFAULT_GROUP` 读取，无需复制。本机联调需启动调用链依赖的服务，缺少个人实例时返回不可用，不回退服务器或其他开发者实例。DEV 网关和容器只访问无 developer 标签的公共实例。
 5. 在 `feature/<任务>` 分支实现 M1/M2/M3，复用 D 层 `*-api` 契约，通过 PR 合并。当前 D 底座可供调用，M1 搜索与预约的联调方式见下文，M2/M3 仍是骨架。
 
 DEV API 入口为 `http://113.44.243.40`，资源查询示例 `GET /api/resources/campuses`。身份登录 `POST /api/identity/login`，通知与审计使用 `/api/support/*`。初始管理员账号由管理员单独分发；公共服务数据不会在个人服务启动时重新初始化。

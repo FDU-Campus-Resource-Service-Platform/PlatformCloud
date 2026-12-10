@@ -67,8 +67,8 @@ public class DeveloperIsolationEnvironmentPostProcessor
         properties.put("spring.cloud.nacos.discovery.enabled", true);
         properties.put("spring.cloud.nacos.discovery.register-enabled", true);
         properties.put("spring.cloud.nacos.discovery.metadata.developer", name);
-        // 各电脑使用相同回环地址和端口，以 cluster 区分，避免 Nacos 实例互相覆盖。
-        properties.put("spring.cloud.nacos.discovery.cluster-name", "developer-" + name);
+        // 相同回环地址和端口在共享 group 会互相覆盖；只隔离服务发现，配置 group 不变。
+        properties.put("spring.cloud.nacos.discovery.group", "DEVELOPER_" + name);
 
         // 个人实例仅供同一台电脑上的微服务访问，服务器不回调个人实例。
         properties.put("spring.cloud.nacos.discovery.ip", "127.0.0.1");

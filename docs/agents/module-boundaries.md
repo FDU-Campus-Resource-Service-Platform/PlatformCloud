@@ -30,7 +30,7 @@
 - 不通过字符串拼装方式绕过现有 Feign/API 契约调用其他服务。
 - 如果现有 API 契约不足，先扩展提供方的 `*-api`，再在消费方使用新契约。
 - OpenAPI 文案只维护在 Controller；Feign 接口不维护独立 `@Tag` / `@Operation` 文案。
-- Feign 按 Nacos 服务名发现实例，不指定 APISIX URL。公共 LoadBalancer 按进程身份隔离：有 developer 标识的本机进程只访问同标识实例，无标识的服务器进程只访问无标识实例；不在两组之间回退。个人服务统一注册 `127.0.0.1`，仅支持同机联调，APISIX 不转发到个人服务。
+- Feign 按 Nacos 服务名发现实例，不指定 APISIX URL。公共 LoadBalancer 按进程身份隔离：有 developer 标识的本机进程只访问同标识实例，无标识的服务器进程只访问无标识实例；不在两组之间回退。个人服务以 `127.0.0.1` 注册到 `DEVELOPER_<标识>` 服务发现 group，仅支持同机联调；配置 group 仍为 `DEFAULT_GROUP`。APISIX 不转发到个人服务。
 
 ## 4. 公共能力归属
 

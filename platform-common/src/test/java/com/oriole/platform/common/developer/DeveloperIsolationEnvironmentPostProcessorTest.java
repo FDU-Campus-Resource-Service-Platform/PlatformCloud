@@ -26,7 +26,8 @@ class DeveloperIsolationEnvironmentPostProcessorTest {
         assertThat(environment.getProperty("spring.cloud.nacos.discovery.enabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.cloud.nacos.discovery.register-enabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.cloud.nacos.discovery.metadata.developer")).isEqualTo("alice");
-        assertThat(environment.getProperty("spring.cloud.nacos.discovery.cluster-name")).isEqualTo("developer-alice");
+        assertThat(environment.getProperty("spring.cloud.nacos.discovery.group")).isEqualTo("DEVELOPER_alice");
+        assertThat(environment.getProperty("spring.cloud.nacos.config.group")).isNull();
         assertThat(environment.getProperty("spring.cloud.nacos.discovery.ip")).isEqualTo("127.0.0.1");
     }
 
