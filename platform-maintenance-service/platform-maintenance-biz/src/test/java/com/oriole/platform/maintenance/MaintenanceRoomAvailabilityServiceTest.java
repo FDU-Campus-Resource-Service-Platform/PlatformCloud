@@ -43,6 +43,7 @@ class MaintenanceRoomAvailabilityServiceTest {
         MaintenanceRoomBlockOutbox operation = operation();
         when(outboxMapper.findPending(any(LocalDateTime.class), anyInt())).thenReturn(List.of(operation));
         when(seatClient.setRoomAvailabilityBlock(anyString(), any())).thenReturn(R.ok());
+        when(outboxMapper.markDelivered(eq(41L), any(LocalDateTime.class))).thenReturn(1);
 
         assertThat(roomAvailabilityService.dispatchPending()).isEqualTo(1);
 
