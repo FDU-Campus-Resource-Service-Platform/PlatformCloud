@@ -13,15 +13,17 @@ pipeline {
         stage('Checkout M2') {
             steps {
                 script {
-                    def backend = checkout scm
+                    def backend = retry(3) { checkout scm }
                     env.CLOUD_SHA = backend.GIT_COMMIT
                     def branch = backend.GIT_BRANCH.replaceFirst('^origin/', '')
                     if (!(branch in ['main', 'feature/m2-dev-cicd'])) {
                         error("未批准的部署分支 ${branch}")
                     }
                     dir('view') {
-                        def frontend = git branch: branch, poll: true,
-                            url: 'https://github.com/FDU-Campus-Resource-Service-Platform/PlatformView.git'
+                        def frontend = retry(3) {
+                            git branch: branch, poll: true,
+                                url: 'https://github.com/FDU-Campus-Resource-Service-Platform/PlatformView.git'
+                        }
                         env.VIEW_SHA = frontend.GIT_COMMIT
                     }
                     currentBuild.description = "DEV · Cloud ${env.CLOUD_SHA.take(8)} / View ${env.VIEW_SHA.take(8)}"
