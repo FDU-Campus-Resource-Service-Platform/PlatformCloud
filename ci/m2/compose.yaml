@@ -1,0 +1,40 @@
+# 已初始化的 DEV 网络和 Nacos 配置由 Platform-Deploy 维护。
+services:
+  platform-classroom-service:
+    image: ${CLASSROOM_IMAGE:?}
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_PROFILES_ACTIVE: prod
+      NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:?}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?}
+      JAVA_TOOL_OPTIONS: -Xms96m -Xmx320m -XX:ActiveProcessorCount=2
+    networks: [app]
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/18082;
+          printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3;
+          grep -q '"status":"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 10
+  platform-view:
+    image: ${VIEW_IMAGE:?}
+    restart: unless-stopped
+    networks: [app]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  app:
+    name: platformcloud-dev_app
+    external: true

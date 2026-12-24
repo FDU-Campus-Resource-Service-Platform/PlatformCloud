@@ -1,0 +1,130 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        skipStagesAfterUnstable()
+        timestamps()
+        buildDiscarder(logRotator(daysToKeepStr: '10'))
+        timeout(time: 35, unit: 'MINUTES')
+    }
+    triggers { cron('H/5 * * * *') }
+    environment {
+        SOURCE_BRANCH = 'main'
+        ORG = 'FDU-Campus-Resource-Service-Platform'
+    }
+    stages {
+        stage('Resolve revisions') {
+            steps {
+                script {
+                    for (String repo : ['PlatformCloud', 'PlatformView']) {
+                        withEnv(["REPO=${repo}"]) {
+                            def revision = retry(3) {
+                                sh(returnStdout: true, script: '''#!/bin/bash
+                                    set -euo pipefail
+                                    curl -fsS --connect-timeout 8 --max-time 25 "https://api.github.com/repos/$ORG/$REPO/git/ref/heads/$SOURCE_BRANCH" |
+                                      python3 -c 'import json,sys; print(json.load(sys.stdin)["object"]["sha"])'
+                                ''').trim()
+                            }
+                            if (!(revision ==~ /[0-9a-f]{40}/)) { error("提交号无效: ${repo}") }
+                            if (repo == 'PlatformCloud') { env.CLOUD_SHA = revision }
+                            else { env.VIEW_SHA = revision }
+                        }
+                    }
+                    def pair = env.CLOUD_SHA + ':' + env.VIEW_SHA
+                    def timer = currentBuild.getBuildCauses('hudson.triggers.TimerTrigger$TimerTriggerCause')
+                    def unchanged = fileExists('last-deployed') && readFile('last-deployed').trim() == pair
+                    env.DO_DEPLOY = (timer.size() == 0 || !unchanged) ? 'yes' : 'no'
+                    currentBuild.description = "DEV · ${env.CLOUD_SHA.take(8)} / ${env.VIEW_SHA.take(8)} · ${env.DO_DEPLOY == 'yes' ? '发布' : '无变更'}"
+                }
+            }
+        }
+        stage('Checkout M2') {
+            when { environment name: 'DO_DEPLOY', value: 'yes' }
+            steps {
+                dir('sources') {
+                    deleteDir()
+                    sh '''#!/bin/bash
+                        set -euo pipefail
+                        checkout_archive() {
+                            local repo=$1 sha=$2 dest=$3
+                            curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 90 -o "$repo.tar.gz" "https://codeload.github.com/$ORG/$repo/tar.gz/$sha"
+                            local actual
+                            actual=$(python3 -c 'import sys,tarfile; print(tarfile.open(sys.argv[1]).pax_headers["comment"])' "$repo.tar.gz")
+                            test "$actual" = "$sha"
+                            mkdir -p "$dest"
+                            tar --strip-components=1 -xzf "$repo.tar.gz" -C "$dest"
+                        }
+                        checkout_archive PlatformCloud "$CLOUD_SHA" cloud
+                        checkout_archive PlatformView "$VIEW_SHA" view
+                    '''
+                }
+            }
+        }
+        stage('Verify classroom') {
+            when { environment name: 'DO_DEPLOY', value: 'yes' }
+            steps {
+                sh 'python3 -m unittest discover -s sources/cloud/ci/m2 -v'
+                sh '''
+                    cd sources/cloud
+                    bash ./mvnw -B -ntp --settings /var/jenkins_home/.m2/settings.xml \
+                      -Dmaven.repo.local=/var/jenkins_home/.m2/repository \
+                      -pl platform-classroom-service/platform-classroom-biz -am clean verify
+                '''
+            }
+            post {
+                always { junit testResults: 'sources/cloud/platform-classroom-service/platform-classroom-biz/target/surefire-reports/TEST-*.xml' }
+            }
+        }
+        stage('Verify web and build images') {
+            when { environment name: 'DO_DEPLOY', value: 'yes' }
+            steps {
+                sh '''
+                    set -eu
+                    docker build --progress=plain --build-arg CI_RUN="$BUILD_TAG" --build-arg VCS_REF="$VIEW_SHA" \
+                      -t "$PLATFORM_REGISTRY/platform-view:git-$VIEW_SHA-m2-$BUILD_NUMBER" sources/view
+                    docker build --build-arg JAVA_IMAGE="$JAVA_IMAGE" --build-arg VCS_REF="$CLOUD_SHA" \
+                      --build-arg MODULE_NAME=platform-classroom-service/platform-classroom-biz \
+                      -t "$PLATFORM_REGISTRY/platform-classroom-service:git-$CLOUD_SHA-m2-$BUILD_NUMBER" sources/cloud
+                '''
+            }
+        }
+        stage('Publish immutable images') {
+            when { environment name: 'DO_DEPLOY', value: 'yes' }
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'platform-registry',
+                    usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
+                    sh '''#!/bin/bash
+                        set -euo pipefail
+                        export DOCKER_CONFIG=$(mktemp -d)
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                        printf '%s' "$REGISTRY_PASSWORD" | docker login "$PLATFORM_REGISTRY" -u "$REGISTRY_USER" --password-stdin
+                        python3 sources/cloud/ci/m2/release.py publish
+                    '''
+                }
+                archiveArtifacts artifacts: 'release.json', fingerprint: true
+            }
+        }
+        stage('Deploy DEV and check gateway') {
+            when { environment name: 'DO_DEPLOY', value: 'yes' }
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'platform-dev-ssh',
+                    keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+                    sh '''#!/bin/bash
+                        set -euo pipefail
+                        target="$SSH_USER@dev.platform.internal"
+                        options=(-i "$SSH_KEY" -o BatchMode=yes -o HostKeyAlias=113.44.243.40
+                                 -o UserKnownHostsFile=/run/platform-ci/known_hosts -o StrictHostKeyChecking=yes)
+                        dest="/opt/platformcloud/m2-dev/ci/releases/$BUILD_NUMBER-$CLOUD_SHA-$VIEW_SHA"
+                        ssh "${options[@]}" "$target" "install -d -m 700 $dest"
+                        scp "${options[@]}" sources/cloud/ci/m2/compose.yaml sources/cloud/ci/m2/release.py release.json "$target:$dest/"
+                        ssh "${options[@]}" "$target" "cd $dest && python3 -u release.py deploy"
+                        scp "${options[@]}" "$target:$dest/deployed.json" deployed.json
+                    '''
+                }
+                archiveArtifacts artifacts: 'deployed.json', fingerprint: true
+                writeFile file: 'last-deployed', text: "${env.CLOUD_SHA}:${env.VIEW_SHA}"
+            }
+        }
+    }
+}
