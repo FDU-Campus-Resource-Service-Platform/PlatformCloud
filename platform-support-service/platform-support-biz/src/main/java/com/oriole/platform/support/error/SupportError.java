@@ -12,6 +12,7 @@ import java.util.Locale;
 @Getter
 @RequiredArgsConstructor
 public enum SupportError implements IResult {
+    PUBLICATION_CONFLICT(6412, SupportSubject.INTERNAL, ErrorReason.CONFLICT, "同一事件的投递内容不一致"),
     NOTIFICATION_NOT_FOUND(6111, SupportSubject.NOTIFICATION, ErrorReason.NOT_FOUND, "通知不存在"),
     INVALID_AUDIT_DETAIL(6211, SupportSubject.AUDIT_EVENT, ErrorReason.INVALID, "审计详情无法序列化"),
     INVALID_AUDIT_DETAIL_STORAGE(6212, SupportSubject.AUDIT_EVENT, ErrorReason.INTERNAL_ERROR, "存储的审计详情格式无效"),

@@ -1,6 +1,10 @@
 package com.oriole.platform.support;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Map;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +27,32 @@ class SupportApplicationTest {
 
     @MockBean
     private IdentityAuthorizationClient identityClient;
+
+    @Autowired JdbcTemplate db;
+
+    @Test
+    void publicationRetriesOnlyCreateOneNotificationAndAudit() {
+        String path = "/api/support/internal/publications";
+        var headers = new HttpHeaders();
+        var audit = Map.of("requestId", "m2-event-1", "moduleCode", "M2", "actionCode", "CANCELLED",
+                "outcome", "SUCCESS", "occurredAt", "2026-12-01T10:00:00", "targetId", "booking-1");
+        var body = Map.of("notification", Map.of("recipientUserId", 72, "title", "教室预约", "content", "已撤销"),
+                "audit", audit);
+        assertThat(restTemplate.postForObject(path, body, JsonNode.class).path("code").asInt()).isEqualTo(6411);
+        headers.set("X-Platform-Internal-Token", "test-internal-token");
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var response = restTemplate.postForObject(path, new HttpEntity<>(body, headers), JsonNode.class);
+            assertThat(response.path("data").asText()).isEqualTo("m2-event-1");
+        }
+        var changed = Map.of("notification", Map.of("recipientUserId", 72, "title", "教室预约", "content", "已确认"),
+                "audit", audit);
+        assertThat(restTemplate.postForObject(path, new HttpEntity<>(changed, headers), JsonNode.class)
+                .path("code").asInt()).isEqualTo(6412);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM support_notifications WHERE recipient_user_id=72",
+                Integer.class)).isOne();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM support_audit_events WHERE request_id='m2-event-1'",
+                Integer.class)).isOne();
+    }
 
     @Test
     void healthEndpointIsAvailableAfterApplicationStarts() {

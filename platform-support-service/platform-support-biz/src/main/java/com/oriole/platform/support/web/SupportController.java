@@ -11,6 +11,7 @@ import com.oriole.platform.support.api.SupportModels.AuditEventRequest;
 import com.oriole.platform.support.api.SupportModels.AuditEventView;
 import com.oriole.platform.support.api.SupportModels.NotificationRequest;
 import com.oriole.platform.support.api.SupportModels.NotificationView;
+import com.oriole.platform.support.api.SupportModels.Publication;
 import com.oriole.platform.support.service.SupportService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -40,6 +41,13 @@ public class SupportController {
         this.supportService = supportService;
         this.identityClient = identityClient;
         this.internalToken = internalToken;
+    }
+
+    @PostMapping("/internal/publications")
+    public R<String> publish(@RequestHeader(name = "X-Platform-Internal-Token", required = false) String token,
+            @Valid @RequestBody Publication publication) {
+        requireInternalToken(token);
+        return R.ok(supportService.publish(publication));
     }
 
     @PostMapping("/internal/notifications")
