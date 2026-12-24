@@ -17,6 +17,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 @FeignClient(name = "platform-support-service")
 public interface SupportClient {
 
+    @PostMapping("/api/support/internal/publications")
+    R<String> publish(@RequestHeader("X-Platform-Internal-Token") String token,
+            @RequestBody SupportModels.Publication publication);
+
     @PostMapping("/api/support/internal/notifications")
     R<NotificationView> sendNotification(
             @RequestHeader("X-Platform-Internal-Token") String token,

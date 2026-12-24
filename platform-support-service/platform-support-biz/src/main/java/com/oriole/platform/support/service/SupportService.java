@@ -4,6 +4,13 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.oriole.platform.common.core.constant.CommonError;
+import com.oriole.platform.support.api.SupportModels.Publication;
+import com.oriole.platform.support.repository.PublicationMapper;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import com.oriole.platform.common.core.exception.ServiceException;
 import com.oriole.platform.support.error.SupportError;
 import com.oriole.platform.support.api.SupportModels.AuditEventRequest;
@@ -28,12 +35,45 @@ public class SupportService {
     private final SupportNotificationMapper notificationMapper;
     private final AuditEventMapper auditEventMapper;
     private final ObjectMapper objectMapper;
+    private final PublicationMapper publications;
 
     public SupportService(SupportNotificationMapper notificationMapper, AuditEventMapper auditEventMapper,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, PublicationMapper publications) {
         this.notificationMapper = notificationMapper;
         this.auditEventMapper = auditEventMapper;
         this.objectMapper = objectMapper;
+        this.publications = publications;
+    }
+
+    // 幂等记录、通知、审计共用一个事务。响应丢失时可重放，内容不一致则拒绝。
+    @Transactional
+    public String publish(Publication publication) {
+        String requestId = publication.audit().requestId();
+        String module = publication.audit().moduleCode();
+        if (requestId == null || requestId.isBlank()) {
+            throw new ServiceException(CommonError.REQUEST_PARAM_REQUIRED_MISSING);
+        }
+        String fingerprint;
+        try {
+            byte[] payload = objectMapper.writer(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                    .writeValueAsBytes(publication);
+            fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload));
+        } catch (JsonProcessingException e) {
+            throw new ServiceException(SupportError.INVALID_AUDIT_DETAIL);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+        publications.ensure(module, requestId, fingerprint);
+        var current = publications.lock(module, requestId);
+        if (!current.fingerprint().equals(fingerprint)) {
+            throw new ServiceException(SupportError.PUBLICATION_CONFLICT);
+        }
+        if (current.delivered() == 0) {
+            sendNotification(publication.notification());
+            recordAuditEvent(publication.audit());
+            publications.markDelivered(module, requestId);
+        }
+        return requestId;
     }
 
     @Transactional
