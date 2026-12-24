@@ -24,3 +24,5 @@ jobs:
           cache: maven
       - name: Build and test all modules
         run: bash ./mvnw --batch-mode --no-transfer-progress clean verify
+      - name: Verify release manifest selection
+        run: python3 -m unittest discover -s scripts/tests -v
