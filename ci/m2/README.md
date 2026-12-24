@@ -1,6 +1,6 @@
 # M2 的 DEV 持续交付
 
-Jenkins 任务 `Platform-M2-DEV` 使用本目录的 Jenkinsfile。它每两分钟检查 PlatformCloud 和 PlatformView 的 `main`，任一仓库有新提交就构建这两个版本。前端仓库的默认分支不影响此选择。首次安装时通过 Jenkins 的 createItem 导入 `job.xml` 并构建一次，便于 Jenkins 登记两个 SCM 和轮询触发器。已有任务使用 Build Now 可重跑当前版本。
+Jenkins 任务 `Platform-M2-DEV` 使用本目录的 Jenkinsfile。它每五分钟检查 PlatformCloud 和 PlatformView 的 `main`，任一仓库有新提交就构建这两个版本。前端仓库的默认分支不影响此选择。使用 `python3 ci/m2/job.py` 生成任务 XML，通过 Jenkins 的 createItem 导入，首次构建后生效。流水线配置更新时重新生成 XML 并更新任务。任务从 GitHub 官方 API 读取两端提交号，按提交下载并核对源码包，定时检查没有变更时跳过构建与发布。已有任务使用 Build Now 可重跑当前版本。
 
 ## 环境依赖
 
