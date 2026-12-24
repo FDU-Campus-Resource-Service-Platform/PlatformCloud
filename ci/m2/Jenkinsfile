@@ -1,0 +1,91 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        skipStagesAfterUnstable()
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+        timeout(time: 35, unit: 'MINUTES')
+    }
+    triggers { pollSCM('H/2 * * * *') }
+    stages {
+        stage('Checkout M2') {
+            steps {
+                script {
+                    def backend = checkout scm
+                    env.CLOUD_SHA = backend.GIT_COMMIT
+                    def branch = backend.GIT_BRANCH.replaceFirst('^origin/', '')
+                    if (!(branch in ['main', 'feature/m2-dev-cicd'])) {
+                        error("未批准的部署分支 ${branch}")
+                    }
+                    dir('view') {
+                        def frontend = git branch: branch, poll: true,
+                            url: 'https://github.com/FDU-Campus-Resource-Service-Platform/PlatformView.git'
+                        env.VIEW_SHA = frontend.GIT_COMMIT
+                    }
+                    currentBuild.description = "DEV · Cloud ${env.CLOUD_SHA.take(8)} / View ${env.VIEW_SHA.take(8)}"
+                }
+            }
+        }
+        stage('Verify classroom') {
+            steps {
+                sh 'python3 -m unittest discover -s ci/m2 -v'
+                sh '''
+                    bash ./mvnw -B -ntp --settings /var/jenkins_home/.m2/settings.xml \
+                      -Dmaven.repo.local=/var/jenkins_home/.m2/repository \
+                      -pl platform-classroom-service/platform-classroom-biz -am clean verify
+                '''
+            }
+            post {
+                always { junit testResults: 'platform-classroom-service/platform-classroom-biz/target/surefire-reports/TEST-*.xml' }
+            }
+        }
+        stage('Verify web and build images') {
+            steps {
+                sh '''
+                    set -eu
+                    docker build --progress=plain --build-arg CI_RUN="$BUILD_TAG" --build-arg VCS_REF="$VIEW_SHA" \
+                      -t "$PLATFORM_REGISTRY/platform-view:git-$VIEW_SHA-m2-$BUILD_NUMBER" view
+                    docker build --build-arg JAVA_IMAGE="$JAVA_IMAGE" --build-arg VCS_REF="$CLOUD_SHA" \
+                      --build-arg MODULE_NAME=platform-classroom-service/platform-classroom-biz \
+                      -t "$PLATFORM_REGISTRY/platform-classroom-service:git-$CLOUD_SHA-m2-$BUILD_NUMBER" .
+                '''
+            }
+        }
+        stage('Publish immutable images') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'platform-registry',
+                    usernameVariable: 'REGISTRY_USER', passwordVariable: 'REGISTRY_PASSWORD')]) {
+                    sh '''#!/bin/bash
+                        set -euo pipefail
+                        export DOCKER_CONFIG=$(mktemp -d)
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                        printf '%s' "$REGISTRY_PASSWORD" | docker login "$PLATFORM_REGISTRY" -u "$REGISTRY_USER" --password-stdin
+                        python3 ci/m2/release.py publish
+                    '''
+                }
+                archiveArtifacts artifacts: 'release.json', fingerprint: true
+            }
+        }
+        stage('Deploy DEV and check gateway') {
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'platform-dev-ssh',
+                    keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+                    sh '''#!/bin/bash
+                        set -euo pipefail
+                        target="$SSH_USER@dev.platform.internal"
+                        options=(-i "$SSH_KEY" -o BatchMode=yes -o HostKeyAlias=113.44.243.40
+                                 -o UserKnownHostsFile=/run/platform-ci/known_hosts -o StrictHostKeyChecking=yes)
+                        dest="/opt/platformcloud/m2-dev/ci/releases/$BUILD_NUMBER-$CLOUD_SHA-$VIEW_SHA"
+                        ssh "${options[@]}" "$target" "install -d -m 700 $dest"
+                        scp "${options[@]}" ci/m2/compose.yaml ci/m2/release.py release.json "$target:$dest/"
+                        ssh "${options[@]}" "$target" "cd $dest && python3 -u release.py deploy"
+                        scp "${options[@]}" "$target:$dest/deployed.json" deployed.json
+                    '''
+                }
+                archiveArtifacts artifacts: 'deployed.json', fingerprint: true
+            }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+# M2 的 DEV 持续交付
+
+Jenkins 任务 `Platform-M2-DEV` 使用本目录的 Jenkinsfile。它每两分钟检查 PlatformCloud 和 PlatformView 的 `main`，任一仓库有新提交就构建这两个版本。前端仓库的默认分支不影响此选择。首次安装时通过 Jenkins 的 createItem 导入 `job.xml` 并构建一次，便于 Jenkins 登记两个 SCM 和轮询触发器。已有任务使用 Build Now 可重跑当前版本。
+
+## 环境依赖
+
+- 复用 DEV Jenkins 的 JDK 21、Maven Wrapper 缓存、Docker CLI、Python 3、`platform-registry` 和 `platform-dev-ssh` 凭据。仓库与基础镜像地址取自 Jenkins 的 `PLATFORM_REGISTRY` 和 `JAVA_IMAGE`。
+- DEV 已通过 Platform-Deploy 初始化网络、中间件、Nacos、业务库和 APISIX 页面路由。M1、D、教室和前端已有可追溯版本。部署任务只管理 `platform-classroom-service` 和 `platform-view`，与原任务共用 DEV 发布锁。
+- 本地验证命令为 `python3 -m unittest discover -s ci/m2 -v` 和 `bash mvnw -pl platform-classroom-service/platform-classroom-biz -am clean verify`。前端在 PlatformView 根目录执行 `docker build --target verified .`，包含锁文件安装、类型检查、打包和 Chromium 用例。
+
+## 发布与回退
+
+两端测试通过后，推送镜像并归档 `release.json`。发布机先读取容器实际镜像和源码提交，再拉取两个新摘要。更新后核对容器健康、实际版本、网关首页、JS 文件以及教室接口未登录响应。验收失败时自动恢复发布前的两个镜像并再次检查。Flyway 变更需兼容前一版。
+
+Jenkins 成功后归档 `deployed.json`。DEV 同时将状态保存到部署根目录的 `.runtime/dev/m2-current.json` 和 `m2-previous.json`。需要手动回退时，先核对上一个版本，在 DEV 本次构建的 `/opt/platformcloud/m2-dev/ci/releases/<构建号>-<后端提交>-<前端提交>/` 目录运行 `python3 release.py rollback`。回退共用相同的校验、互斥锁和状态记录。
