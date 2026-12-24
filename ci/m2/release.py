@@ -1,5 +1,6 @@
 """发布已验证的 M2 与前端镜像，复用 DEV 部署锁和已有网关。"""
 import fcntl
+import ipaddress
 import json
 import os
 import re
@@ -67,38 +68,102 @@ def running():
     return {key: inspect(f'platformcloud-dev-{name}-1') for key, name in SERVICES.items()}
 
 
-def compose(release, *args):
+def compose(release, *args, services=None):
     env = {**os.environ, **{key.upper() + '_IMAGE': entry['image']
                           for key, entry in release['services'].items()}}
     subprocess.run(['docker', 'compose', '-p', 'platformcloud-dev',
                     '--env-file', str(ROOT / 'environments/dev/.env'),
-                    '-f', str(HERE / 'compose.yaml'), *args, *SERVICES.values()], env=env, check=True)
+                    '-f', str(HERE / 'compose.yaml'), *args, *(services or SERVICES.values())], env=env, check=True)
+
+
+def dev_env():
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    from deploy import load_env
+    return load_env(ROOT / 'environments/dev/.env')
+
+
+def view_route(nodes=None):
+    url = 'http://127.0.0.1:19180/apisix/admin/routes/dev-platform-view'
+    headers = {'X-API-KEY': dev_env()['APISIX_ADMIN_KEY'], 'Content-Type': 'application/json'}
+    req = urllib.request.Request(url, headers=headers) if nodes is None else urllib.request.Request(
+        url + '/upstream/nodes', headers=headers, method='PATCH', data=json.dumps(nodes).encode())
+    with urllib.request.urlopen(req, timeout=5) as response:
+        return json.load(response)['value']
+
+
+def sync_view(ip):
+    route = view_route()
+    if route['name'] != 'dev-platform-view' or set(route['uris']) != {
+            '/', '/index.html', '/classroom.jpg', '/assets/*'} or len(route['upstream']['nodes']) != 1:
+        raise RuntimeError('DEV 页面路由已变更，停止自动修改')
+    nodes = {f'{ip}:80': 1}
+    if route['upstream']['nodes'] != nodes:
+        view_route(nodes)
+        if view_route()['upstream']['nodes'] != nodes:
+            raise RuntimeError('DEV 页面路由上游未生效')
+
+
+def read_asset(base, path):
+    with urllib.request.urlopen(base + path, timeout=4) as response:
+        if response.status != 200 or response.url != base + path:
+            raise ValueError('页面资源响应异常')
+        return response.headers.get_content_type(), response.read()
+
+
+def view_assets(ip):
+    base = f'http://{ip}'
+    index = read_asset(base, '/')
+    html = index[1].decode()
+    if index[0] != 'text/html':
+        raise ValueError('前端容器未返回首页')
+    assets = {'/': index}
+    for ext, mime in [('js', 'javascript'), ('css', 'text/css'), ('jpg', 'image/jpeg')]:
+        paths = ['/classroom.jpg'] if ext == 'jpg' else re.findall(
+            rf'(?:src|href)="(/assets/[\w.-]+\.{ext})"', html)
+        if not paths:
+            raise ValueError(f'首页缺少 {ext} 资源')
+        for path in paths:
+            asset = read_asset(base, path)
+            if mime not in asset[0] or not asset[1]:
+                raise ValueError(f'前端容器资源异常 {path}')
+            assets[path] = asset
+    return assets
 
 
 def check_gateway():
-    # 等待服务重新注册到 Nacos 和 APISIX，认证失败也必须来自正确的业务入口。
+    container = json.loads(output('docker', 'inspect', 'platformcloud-dev-platform-view-1'))[0]
+    ip = str(ipaddress.IPv4Address(container['NetworkSettings']['Networks']['platformcloud-dev_app']['IPAddress']))
+    assets = view_assets(ip)
+    sync_view(ip)
     base = 'http://127.0.0.1'
+    # APISIX 各 worker 更新有时间差，任一请求失败都重新累计。
+    consecutive = 0
     for _ in range(30):
         try:
-            with urllib.request.urlopen(base + '/', timeout=4) as response:
-                html = response.read().decode()
-            script = re.search(r'src="(/assets/[^"]+\.js)"', html)
-            if script:
-                with urllib.request.urlopen(base + script[1], timeout=4) as response:
-                    if response.status == 200 and 'javascript' in response.headers.get_content_type():
-                        try:
-                            urllib.request.urlopen(base + '/api/classroom/applications/mine', timeout=4).close()
-                        except urllib.error.HTTPError as error:
-                            if error.code == 401 and json.load(error).get('code') == 1211:
-                                return
+            for path, asset in assets.items():
+                if read_asset(base, path) != asset:
+                    raise ValueError(f'网关资源与容器不一致 {path}')
+            try:
+                urllib.request.urlopen(base + '/api/classroom/applications/mine', timeout=4).close()
+            except urllib.error.HTTPError as error:
+                if error.code != 401 or json.load(error).get('code') != 1211:
+                    raise
+            else:
+                raise ValueError('教室接口缺少鉴权')
         except (OSError, ValueError):
-            pass
-        time.sleep(2)
+            consecutive = 0
+            time.sleep(2)
+        else:
+            consecutive += 1
+            if consecutive == 10:
+                return
+            time.sleep(0.2)
     raise RuntimeError('DEV 前端资源或教室鉴权探测未通过')
 
 
 def activate(release):
-    compose(release, 'up', '-d', '--no-deps', '--wait', '--wait-timeout', '180')
+    for name in SERVICES.values():
+        compose(release, 'up', '-d', '--no-deps', '--wait', '--wait-timeout', '180', services=[name])
     if running() != release['services']:
         raise RuntimeError('运行镜像或代码提交与发布清单不一致')
     check_gateway()
@@ -137,9 +202,7 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['publish']:
         publish()
     elif sys.argv[1:] in (['deploy'], ['rollback']):
-        sys.path.insert(0, str(ROOT / 'scripts'))
-        from deploy import load_env
-        registry = load_env(ROOT / 'environments/dev/.env')['PLATFORM_REGISTRY']
+        registry = dev_env()['PLATFORM_REGISTRY']
         path = HERE / 'release.json' if sys.argv[1] == 'deploy' else RUNTIME / 'm2-previous.json'
         deploy(json.loads(path.read_text(encoding='utf-8')), registry)
     else:
