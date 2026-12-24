@@ -126,5 +126,28 @@ pipeline {
                 writeFile file: 'last-deployed', text: "${env.CLOUD_SHA}:${env.VIEW_SHA}"
             }
         }
+        stage('M2 DEV integration') {
+            when { environment name: 'DO_DEPLOY', value: 'yes' }
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'platform-dev-ssh',
+                    keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')]) {
+                    sh '''#!/bin/bash
+                        set -euo pipefail
+                        target="$SSH_USER@dev.platform.internal"
+                        options=(-i "$SSH_KEY" -o BatchMode=yes -o HostKeyAlias=113.44.243.40
+                                 -o UserKnownHostsFile=/run/platform-ci/known_hosts -o StrictHostKeyChecking=yes)
+                        dest="/opt/platformcloud/m2-dev/ci/releases/$BUILD_NUMBER-$CLOUD_SHA-$VIEW_SHA"
+                        scp "${options[@]}" sources/cloud/ci/m2/integration.{py,cjs} "$target:$dest/"
+                        result=0
+                        ssh "${options[@]}" "$target" "cd $dest && chmod 644 integration.cjs && python3 -B integration.py" || result=$?
+                        scp "${options[@]}" "$target:$dest/integration.json" "integration-$BUILD_NUMBER.json"
+                        exit "$result"
+                    '''
+                }
+            }
+            post {
+                always { archiveArtifacts artifacts: "integration-${env.BUILD_NUMBER}.json", allowEmptyArchive: true }
+            }
+        }
     }
 }
