@@ -2,6 +2,17 @@ server:
   port: ${CLASSROOM_SERVER_PORT:18082}
 
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 2
+  cloud:
+    openfeign:
+      client:
+        config:
+          roomOccupancy:
+            connectTimeout: 1500
+            readTimeout: 5000
   application:
     name: platform-classroom-service
 

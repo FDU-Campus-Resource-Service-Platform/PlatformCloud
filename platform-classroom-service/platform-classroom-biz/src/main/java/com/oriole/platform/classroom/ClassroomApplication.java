@@ -12,7 +12,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication
 @EnableScheduling
 @MapperScan("com.oriole.platform.classroom.repository")
-@EnableFeignClients(basePackages = {"com.oriole.platform.identity.api", "com.oriole.platform.resource.api"})
+@EnableFeignClients(basePackages = {"com.oriole.platform.identity.api", "com.oriole.platform.resource.api",
+        "com.oriole.platform.seat.api"})
 @Import({SpringExceptionHandler.class, CommonPersistenceConfiguration.class})
 public class ClassroomApplication {
 

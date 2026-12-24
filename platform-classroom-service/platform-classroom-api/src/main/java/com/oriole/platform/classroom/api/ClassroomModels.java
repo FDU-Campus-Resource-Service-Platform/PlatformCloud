@@ -6,7 +6,9 @@ import java.time.LocalDateTime;
 public final class ClassroomModels {
     private ClassroomModels() {}
 
-    public enum Status { FIRST_REVIEW, FINAL_REVIEW, AWAITING_SEAT_CONFIRMATION, REJECTED, EXPIRED }
+    public enum Status {
+        FIRST_REVIEW, FINAL_REVIEW, AWAITING_SEAT_CONFIRMATION, CONFIRMED, SEAT_CONFLICT, REJECTED, EXPIRED
+    }
     public enum Decision { APPROVE, REJECT }
 
     public record Apply(@Positive long floorId, @Positive long roomId,
