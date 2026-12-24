@@ -56,7 +56,7 @@ class SeatDeliveryTest {
         delivery.dispatch();
         verify(seats, times(1)).occupy("test-only", request);
         assertThat(status(request)).isEqualTo("AWAITING_SEAT_CONFIRMATION");
-        var restarted = new SeatDeliveryService(mapper, seats, "test-only");
+        var restarted = new SeatDeliveryService(mapper, seats, bookings, "test-only");
         retryNow(request);
         restarted.dispatch();
         assertThat(status(request)).isEqualTo("AWAITING_SEAT_CONFIRMATION");
@@ -87,17 +87,51 @@ class SeatDeliveryTest {
     }
 
     @Test
+    void cancelledInFlightBookingIgnoresStaleOccupancyAndRetriesRelease() {
+        var request = insert("AWAITING_SEAT_CONFIRMATION", start);
+        var old = mapper.due(start).getFirst();
+        String id = request.applicationId();
+        assertThat(mapper.claim(id, old.status(), 0, start, start.plusSeconds(10))).isOne();
+        assertThat(bookings.cancel(id, 1)).isEqualTo(Status.CANCELLING);
+        when(seats.release("test-only", request)).thenThrow(mock(FeignException.class))
+                .thenReturn(R.ok(receipt(request, Outcome.CONFIRMED)))
+                .thenReturn(R.ok(receipt(request, Outcome.RELEASED)));
+        delivery.dispatch();
+        assertThat(bookings.finishDelivery(old, Status.CONFIRMED)).isZero();
+        assertThat(bookings.cancel(id, 1)).isEqualTo(Status.CANCELLING);
+        retryNow(request);
+        delivery.dispatch();
+        assertThat(status(request)).isEqualTo("CANCELLING");
+        retryNow(request);
+        delivery.dispatch();
+        assertThat(bookings.cancel(id, 1)).isEqualTo(Status.CANCELLED);
+        assertThat(db.queryForList("SELECT action_code FROM classroom_events WHERE application_id=? ORDER BY id",
+                String.class, id)).containsExactly("CANCELLING", "CANCELLED");
+        verify(seats, times(3)).release("test-only", request);
+        verify(seats, never()).occupy(anyString(), any());
+    }
+
+    @Test
+    void confirmedBookingOnlyCancelsAfterReleaseReceipt() {
+        var request = insert("CONFIRMED", start);
+        assertThat(bookings.cancel(request.applicationId(), 1)).isEqualTo(Status.CANCELLING);
+        when(seats.release("test-only", request)).thenReturn(R.ok(receipt(request, Outcome.RELEASED)));
+        delivery.dispatch();
+        assertThat(status(request)).isEqualTo("CANCELLED");
+    }
+
+    @Test
     void onlyCurrentAttemptCanWriteBackAfterLeaseExpires() {
         Request request = insert("AWAITING_SEAT_CONFIRMATION", start);
         var now = start.minusHours(12);
         String id = request.applicationId();
-        assertThat(mapper.claim(id, 0, now, now.plusSeconds(10))).isOne();
-        assertThat(mapper.claim(id, 0, now, now.plusSeconds(10))).isZero();
-        assertThat(mapper.claim(id, 1, now, now.plusSeconds(10))).isZero();
-        assertThat(mapper.claim(id, 1, now.plusSeconds(11), now.plusSeconds(31))).isOne();
-        assertThat(mapper.complete(id, 1, Status.EXPIRED)).isZero();
-        assertThat(mapper.complete(id, 2, Status.CONFIRMED)).isOne();
-        assertThat(mapper.complete(id, 2, Status.SEAT_CONFLICT)).isZero();
+        assertThat(mapper.claim(id, Status.AWAITING_SEAT_CONFIRMATION, 0, now, now.plusSeconds(10))).isOne();
+        assertThat(mapper.claim(id, Status.AWAITING_SEAT_CONFIRMATION, 0, now, now.plusSeconds(10))).isZero();
+        assertThat(mapper.claim(id, Status.AWAITING_SEAT_CONFIRMATION, 1, now, now.plusSeconds(10))).isZero();
+        assertThat(mapper.claim(id, Status.AWAITING_SEAT_CONFIRMATION, 1, now.plusSeconds(11), now.plusSeconds(31))).isOne();
+        assertThat(mapper.complete(id, Status.AWAITING_SEAT_CONFIRMATION, 1, Status.EXPIRED)).isZero();
+        assertThat(mapper.complete(id, Status.AWAITING_SEAT_CONFIRMATION, 2, Status.CONFIRMED)).isOne();
+        assertThat(mapper.complete(id, Status.AWAITING_SEAT_CONFIRMATION, 2, Status.SEAT_CONFLICT)).isZero();
         assertThat(status(request)).isEqualTo("CONFIRMED");
     }
 

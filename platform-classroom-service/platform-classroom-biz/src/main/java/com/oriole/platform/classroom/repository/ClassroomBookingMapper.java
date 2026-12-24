@@ -41,9 +41,32 @@ public interface ClassroomBookingMapper {
             """)
     int reviewFinal(String id, long actor, String comment, Status next, LocalDateTime now);
 
-    @Update("""
-            UPDATE classroom_bookings SET status='EXPIRED'
-            WHERE status IN ('FIRST_REVIEW','FINAL_REVIEW') AND starts_at <= #{now}
+    record Cancellation(Status status, LocalDateTime startsAt) {}
+
+    @Select("""
+            SELECT status, starts_at FROM classroom_bookings
+            WHERE id=#{id} AND applicant_id=#{actor} FOR UPDATE
             """)
-    int expire(LocalDateTime now);
+    Cancellation lockOwned(String id, long actor);
+
+    @Update("""
+            UPDATE classroom_bookings SET status=#{next}, seat_attempts=0, seat_next_attempt_at=NULL
+            WHERE id=#{id} AND applicant_id=#{actor}
+            """)
+    void cancel(String id, long actor, Status next);
+
+    @Select("""
+            SELECT id FROM classroom_bookings
+            WHERE status IN ('FIRST_REVIEW','FINAL_REVIEW') AND starts_at <= #{now}
+            ORDER BY starts_at, id LIMIT 100 FOR UPDATE
+            """)
+    List<String> lockExpired(LocalDateTime now);
+
+    @Update("""
+            <script>
+            UPDATE classroom_bookings SET status='EXPIRED' WHERE id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    void expire(List<String> ids);
 }

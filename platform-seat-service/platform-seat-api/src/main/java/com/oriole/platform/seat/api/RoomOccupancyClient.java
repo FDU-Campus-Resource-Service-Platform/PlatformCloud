@@ -19,9 +19,9 @@ public interface RoomOccupancyClient {
     record Request(@NotNull @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
             String applicationId, @Positive long roomId, @NotNull LocalDateTime startsAt, @NotNull LocalDateTime endsAt) {}
 
-    enum Outcome { CONFIRMED, CONFLICT, EXPIRED }
+    enum Outcome { CONFIRMED, CONFLICT, EXPIRED, RELEASED }
 
-    /** 相同请求重放原回执，即使首次响应丢失、重试时已经过了开场时间。 */
+    /** 重放返回当前回执。释放后即使旧占用请求再次到达，也只会返回 RELEASED。 */
     record Receipt(String applicationId, long roomId, LocalDateTime startsAt, LocalDateTime endsAt, Outcome outcome) {
         public boolean matches(Request request) {
             return request.applicationId().equals(applicationId) && roomId == request.roomId()
@@ -31,4 +31,7 @@ public interface RoomOccupancyClient {
 
     @PostMapping(PATH)
     R<Receipt> occupy(@RequestHeader(TOKEN_HEADER) String token, @RequestBody Request request);
+
+    @PostMapping(PATH + "/release")
+    R<Receipt> release(@RequestHeader(TOKEN_HEADER) String token, @RequestBody Request request);
 }

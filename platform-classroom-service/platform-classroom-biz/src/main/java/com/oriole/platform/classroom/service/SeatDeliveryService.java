@@ -22,9 +22,11 @@ public class SeatDeliveryService {
     private final SeatDeliveryMapper deliveries;
     private final RoomOccupancyClient seats;
     private final String token;
+    private final ClassroomBookingService bookings;
 
     public SeatDeliveryService(SeatDeliveryMapper deliveries, RoomOccupancyClient seats,
-            @Value("${seat.classroom-token:}") String token) {
+            ClassroomBookingService bookings, @Value("${seat.classroom-token:}") String token) {
+        this.bookings = bookings;
         this.deliveries = deliveries;
         this.seats = seats;
         this.token = token;
@@ -55,20 +57,23 @@ public class SeatDeliveryService {
     private int deliver(Delivery delivery) {
         LocalDateTime now = LocalDateTime.now(ZONE);
         long delaySeconds = Math.min(300, 10L << Math.min(delivery.seatAttempts(), 5));
-        if (deliveries.claim(delivery.id(), delivery.seatAttempts(), now, now.plusSeconds(delaySeconds)) == 0) {
+        if (deliveries.claim(delivery.id(), delivery.status(), delivery.seatAttempts(), now,
+                now.plusSeconds(delaySeconds)) == 0) {
             return 0;
         }
         // 即使已到开场时间也向 M1 重放，避免把回执丢失的成功占用误判为超时。
         Request request = new Request(delivery.id(), delivery.roomId(), delivery.startsAt(), delivery.endsAt());
+        boolean releasing = delivery.status() == Status.CANCELLING;
         R<Receipt> response;
         try {
-            response = seats.occupy(token, request);
+            response = releasing ? seats.release(token, request) : seats.occupy(token, request);
         } catch (FeignException e) {
             log.warn("room occupancy retry scheduled. applicationId={} delaySeconds={}", delivery.id(), delaySeconds, e);
             return 0;
         }
         if (response == null || !Integer.valueOf(200).equals(response.code()) || response.data() == null
-                || !response.data().matches(request) || response.data().outcome() == null) {
+                || !response.data().matches(request) || response.data().outcome() == null
+                || releasing != (response.data().outcome() == RoomOccupancyClient.Outcome.RELEASED)) {
             log.warn("invalid room occupancy receipt. applicationId={} code={} delaySeconds={}",
                     delivery.id(), response == null ? null : response.code(), delaySeconds);
             return 0;
@@ -77,7 +82,8 @@ public class SeatDeliveryService {
             case CONFIRMED -> Status.CONFIRMED;
             case CONFLICT -> Status.SEAT_CONFLICT;
             case EXPIRED -> Status.EXPIRED;
+            case RELEASED -> Status.CANCELLED;
         };
-        return deliveries.complete(delivery.id(), delivery.seatAttempts() + 1, status);
+        return bookings.finishDelivery(delivery, status);
     }
 }

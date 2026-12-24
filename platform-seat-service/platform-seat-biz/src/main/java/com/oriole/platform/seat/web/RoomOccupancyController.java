@@ -29,10 +29,21 @@ public class RoomOccupancyController {
     @PostMapping(RoomOccupancyClient.PATH)
     public R<Receipt> occupy(@RequestHeader(name = RoomOccupancyClient.TOKEN_HEADER, required = false) String supplied,
             @Valid @RequestBody Request request) {
+        requireToken(supplied);
+        return R.ok(service.occupy(request));
+    }
+
+    @PostMapping(RoomOccupancyClient.PATH + "/release")
+    public R<Receipt> release(@RequestHeader(name = RoomOccupancyClient.TOKEN_HEADER, required = false) String supplied,
+            @Valid @RequestBody Request request) {
+        requireToken(supplied);
+        return R.ok(service.release(request));
+    }
+
+    private void requireToken(String supplied) {
         if (token.isBlank() || supplied == null || !MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),
                 supplied.getBytes(StandardCharsets.UTF_8))) {
             throw new ServiceException(SeatError.INTERNAL_TOKEN_INVALID);
         }
-        return R.ok(service.occupy(request));
     }
 }

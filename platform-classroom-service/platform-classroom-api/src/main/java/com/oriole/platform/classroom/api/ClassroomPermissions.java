@@ -4,7 +4,7 @@ package com.oriole.platform.classroom.api;
 public final class ClassroomPermissions {
     private ClassroomPermissions() {}
 
-    /** 提交申请、查看本人申请。 */
+    /** 提交申请、查看和撤销本人申请。 */
     public static final String APPLY = "classroom:apply";
     /** 查询初审待办、执行初审。 */
     public static final String REVIEW_FIRST = "classroom:review:first";

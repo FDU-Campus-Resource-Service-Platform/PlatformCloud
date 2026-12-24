@@ -7,7 +7,8 @@ public final class ClassroomModels {
     private ClassroomModels() {}
 
     public enum Status {
-        FIRST_REVIEW, FINAL_REVIEW, AWAITING_SEAT_CONFIRMATION, CONFIRMED, SEAT_CONFLICT, REJECTED, EXPIRED
+        FIRST_REVIEW, FINAL_REVIEW, AWAITING_SEAT_CONFIRMATION, CONFIRMED, SEAT_CONFLICT, REJECTED, EXPIRED,
+        CANCELLING, CANCELLED
     }
     public enum Decision { APPROVE, REJECT }
 

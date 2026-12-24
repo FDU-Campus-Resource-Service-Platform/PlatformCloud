@@ -25,6 +25,12 @@ public class ClassroomBookingController {
         return R.ok(bookings.apply(authorize(auth, ClassroomPermissions.APPLY), request));
     }
 
+    @PostMapping("/{id}/cancel")
+    public R<Status> cancel(@RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String id) {
+        return R.ok(bookings.cancel(id, authorize(auth, ClassroomPermissions.APPLY)));
+    }
+
     @GetMapping("/mine")
     public R<List<Booking>> mine(@RequestHeader(value = "Authorization", required = false) String auth,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {

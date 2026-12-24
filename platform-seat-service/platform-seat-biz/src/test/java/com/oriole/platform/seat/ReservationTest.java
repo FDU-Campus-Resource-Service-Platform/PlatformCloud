@@ -181,6 +181,30 @@ class ReservationTest {
     }
 
     @Test
+    void releaseIsScopedAndWinsAgainstLateOccupancyRequests() {
+        var seat = roomSeat(91);
+        var original = occupancy(91, start, end);
+        assertThat(occupy(original).at("/data/outcome").asText()).isEqualTo("CONFIRMED");
+        var headers = new HttpHeaders();
+        headers.set(RoomOccupancyClient.TOKEN_HEADER, "test-only");
+        String path = RoomOccupancyClient.PATH + "/release";
+        var wrong = new Request(original.applicationId(), 91, start, end.plusHours(1));
+        assertThat(http.postForObject(path, new HttpEntity<>(wrong, headers), JsonNode.class).path("code").asInt())
+                .isEqualTo(SeatError.APPLICATION_MISMATCH.getCode());
+        var late = occupancy(91, start, end);
+        assertThat(http.postForObject(path, new HttpEntity<>(late, headers), JsonNode.class)
+                .at("/data/outcome").asText()).isEqualTo("RELEASED");
+        assertThat(occupy(late).at("/data/outcome").asText()).isEqualTo("RELEASED");
+        assertThat(book(90, seat.id(), start, end).path("code").asInt()).isEqualTo(SeatError.OVERLAP.getCode());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThat(http.postForObject(path, new HttpEntity<>(original, headers), JsonNode.class)
+                    .at("/data/outcome").asText()).isEqualTo("RELEASED");
+        }
+        assertThat(occupy(original).at("/data/outcome").asText()).isEqualTo("RELEASED");
+        assertThat(book(90, seat.id(), start, end).path("code").asInt()).isEqualTo(200);
+    }
+
+    @Test
     void concurrentRedeliveryReturnsOneDurableReceipt() throws Exception {
         roomSeat(71);
         var request = occupancy(71, start, end);

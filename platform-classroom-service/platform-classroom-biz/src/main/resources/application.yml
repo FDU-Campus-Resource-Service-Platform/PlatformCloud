@@ -5,11 +5,14 @@ spring:
   task:
     scheduling:
       pool:
-        size: 2
+        size: 3
   cloud:
     openfeign:
       client:
         config:
+          platform-support-service:
+            connectTimeout: 1500
+            readTimeout: 5000
           roomOccupancy:
             connectTimeout: 1500
             readTimeout: 5000

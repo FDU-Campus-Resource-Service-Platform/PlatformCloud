@@ -11,7 +11,8 @@ public enum ClassroomError implements IResult {
     INVALID_INTERVAL(8111, "interval", ErrorReason.INVALID, "预约时段须在将来且精确到秒"),
     UNAVAILABLE(8112, "room", ErrorReason.NOT_ALLOWED, "楼层内没有该可用教室"),
     REVIEW_CONFLICT(8113, "review", ErrorReason.CONFLICT, "审批阶段、审批人或截止时间不符合条件"),
-    CATALOG_FAILED(8114, "catalog", ErrorReason.EXTERNAL_FAILED, "房间目录查询失败");
+    CATALOG_FAILED(8114, "catalog", ErrorReason.EXTERNAL_FAILED, "房间目录查询失败"),
+    CANCEL_NOT_ALLOWED(8115, "cancellation", ErrorReason.NOT_ALLOWED, "申请不存在、无权撤销或已超过可撤销阶段");
 
     private final Integer code;
     private final ResultKey key;

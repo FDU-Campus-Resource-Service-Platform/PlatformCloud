@@ -34,11 +34,31 @@ public class RoomOccupancyService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Receipt occupy(Request request) {
+    public Receipt release(Request request) {
+        validate(request);
+        lockRoom(request.roomId());
+        Receipt previous = rooms.receipt(request.applicationId());
+        if (previous != null) {
+            replay(request, previous);
+            if (previous.outcome() == Outcome.RELEASED) {
+                return previous;
+            }
+        }
+        rooms.release(request);
+        log.info("room occupancy released. applicationId={} roomId={}", request.applicationId(), request.roomId());
+        return new Receipt(request.applicationId(), request.roomId(), request.startsAt(), request.endsAt(), Outcome.RELEASED);
+    }
+
+    private void validate(Request request) {
         if (request.startsAt().getNano() != 0 || request.endsAt().getNano() != 0
                 || !request.endsAt().isAfter(request.startsAt())) {
             throw new ServiceException(SeatError.INVALID_INTERVAL);
         }
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Receipt occupy(Request request) {
+        validate(request);
         Receipt previous = rooms.receipt(request.applicationId());
         if (previous != null) {
             return replay(request, previous);

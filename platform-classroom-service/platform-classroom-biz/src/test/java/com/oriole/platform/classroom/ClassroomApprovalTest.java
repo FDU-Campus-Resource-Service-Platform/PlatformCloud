@@ -166,6 +166,40 @@ class ClassroomApprovalTest {
     }
 
     @Test
+    void onlyOwnerCanCancelAndRetriesProduceOneEvent() {
+        String id = submit(81);
+        grant(82, "classroom:apply");
+        grant(83, "classroom:review:first");
+        assertThat(post(82, id + "/cancel", null).path("code").asInt()).isEqualTo(8115);
+        assertThat(post(83, id + "/cancel", null).path("code").asInt()).isEqualTo(1231);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThat(post(81, id + "/cancel", null).path("data").asText()).isEqualTo("CANCELLED");
+        }
+        assertThat(post(83, id + "/first-review", new Review(Decision.APPROVE, "同意"))
+                .path("code").asInt()).isEqualTo(8113);
+        assertThat(db.queryForList("SELECT action_code FROM classroom_events WHERE application_id=? ORDER BY id",
+                String.class, id.substring(1))).containsExactly("SUBMITTED", "CANCELLED");
+        String second = submit(81);
+        post(83, second + "/first-review", new Review(Decision.APPROVE, "同意"));
+        assertThat(post(81, second + "/cancel", null).path("data").asText()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void rejectedOrStartedApplicationCannotBeCancelledAndExpiryEmitsOnce() {
+        String rejected = submit(91);
+        grant(92, "classroom:review:first");
+        post(92, rejected + "/first-review", new Review(Decision.REJECT, "驳回"));
+        assertThat(post(91, rejected + "/cancel", null).path("code").asInt()).isEqualTo(8115);
+        String late = submit(91);
+        db.update("UPDATE classroom_bookings SET starts_at='2020-01-01 10:00:00' WHERE id=?", late.substring(1));
+        assertThat(post(91, late + "/cancel", null).path("code").asInt()).isEqualTo(8115);
+        service.expirePending();
+        service.expirePending();
+        assertThat(db.queryForList("SELECT action_code FROM classroom_events WHERE application_id=? ORDER BY id",
+                String.class, late.substring(1))).containsExactly("SUBMITTED", "APPROVAL_EXPIRED");
+    }
+
+    @Test
     void mineIsScopedToAuthenticatedApplicant() {
         String id = submit(20).substring(1);
         grant(21, "classroom:apply");
