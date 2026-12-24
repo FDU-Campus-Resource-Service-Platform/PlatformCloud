@@ -1,4 +1,6 @@
+import io
 import json
+import urllib.error
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +18,48 @@ def manifest(revision):
 
 
 class ReleaseTests(unittest.TestCase):
+    @patch('release.view_route')
+    def test_only_patch_changed_view_nodes_and_confirm(self, route):
+        def page(address):
+            return {'name': 'dev-platform-view', 'uris': ['/', '/index.html', '/assets/*', '/classroom.jpg'],
+                    'upstream': {'nodes': {address + ':80': 1}}}
+        route.side_effect = [page('platform-view'), None, page('172.30.0.15'), page('172.30.0.15')]
+        release.sync_view('172.30.0.15')
+        release.sync_view('172.30.0.15')
+        self.assertEqual([c.args for c in route.call_args_list], [(), ({'172.30.0.15:80': 1},), (), ()])
+        route.side_effect = [page('platform-view'), None, page('platform-view')]
+        with self.assertRaisesRegex(RuntimeError, '未生效'):
+            release.sync_view('172.30.0.15')
+        route.side_effect = [{**page('platform-view'), 'name': 'another-route'}]
+        with self.assertRaisesRegex(RuntimeError, '停止'):
+            release.sync_view('172.30.0.15')
+
+    @patch('release.read_asset')
+    def test_reject_html_fallback_for_missing_css(self, read):
+        index = b'<script src="/assets/app.js"></script><link href="/assets/app.css">'
+        read.side_effect = [('text/html', index), ('application/javascript', b'js'), ('text/html', index)]
+        with self.assertRaisesRegex(ValueError, 'app.css'):
+            release.view_assets('172.30.0.15')
+
+    @patch('release.output', return_value='[{"NetworkSettings":{"Networks":{"platformcloud-dev_app":{"IPAddress":"172.30.0.15"}}}}]')
+    @patch('release.view_assets', return_value={'/': ('text/html', b'index')})
+    @patch('release.sync_view')
+    @patch('release.time.sleep')
+    @patch('release.urllib.request.urlopen')
+    @patch('release.read_asset')
+    def test_intermittent_gateway_failure_resets_success_count(self, read, urlopen, sleep, sync, assets, output):
+        def unauthorized(*args, **kwargs):
+            raise urllib.error.HTTPError('url', 401, '', {}, io.BytesIO(b'{"code":1211}'))
+        urlopen.side_effect = unauthorized
+        good = assets.return_value['/']
+        read.side_effect = [good] * 9 + [OSError('502')] + [good] * 10
+        release.check_gateway()
+        sync.assert_called_once_with('172.30.0.15')
+        self.assertEqual(read.call_count, 20)
+        read.side_effect = [good, ('text/html', b'old')] * 15
+        with self.assertRaisesRegex(RuntimeError, '未通过'):
+            release.check_gateway()
+
     def test_only_two_digest_pinned_dev_images(self):
         for field, value in [('environment', 'prod'), ('services', {})]:
             with self.assertRaises(ValueError):
