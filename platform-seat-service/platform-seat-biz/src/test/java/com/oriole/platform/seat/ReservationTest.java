@@ -132,13 +132,40 @@ class ReservationTest {
         roomSeat(42);
         db.update("""
                 INSERT INTO seat_room_availability_blocks(room_id, source_type, source_id, version, blocked)
-                VALUES (42, 'MAINTENANCE', 'repair42', 1, 1)
+                VALUES (42, 'M3_MAINTENANCE', 'repair42', 1, 1)
                 """);
         var blocked = occupancy(42, start, end);
         assertThat(occupy(blocked).at("/data/outcome").asText()).isEqualTo("CONFLICT");
         db.update("UPDATE seat_room_availability_blocks SET blocked=0 WHERE room_id=42");
         assertThat(occupy(blocked).at("/data/outcome").asText()).isEqualTo("CONFLICT");
         assertThat(occupy(occupancy(42, start, end)).at("/data/outcome").asText()).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void closingMaintenanceOnlyReleasesItsOwnRestriction() {
+        var seat = roomSeat(81);
+        when(catalog.activeSeats(1, null, null, null, null, null, 0, 51)).thenReturn(R.ok(List.of(seat)));
+        var confirmed = occupancy(81, start, end);
+        assertThat(occupy(confirmed).at("/data/outcome").asText()).isEqualTo("CONFIRMED");
+        for (String ticket : List.of("repair81a", "repair81b")) {
+            db.update("""
+                    INSERT INTO seat_room_availability_blocks(room_id, source_type, source_id, version, blocked)
+                    VALUES (81, 'M3_MAINTENANCE', ?, 1, 1)
+                    """, ticket);
+        }
+        String adjacent = "/api/seat/search?campusId=1&startsAt=" + end + "&endsAt=" + end.plusHours(1);
+        db.update("UPDATE seat_room_availability_blocks SET blocked=0, version=2 WHERE source_id='repair81a'");
+        JsonNode blocked = http.getForObject(adjacent, JsonNode.class);
+        assertThat(blocked.path("code").asInt()).isEqualTo(200);
+        assertThat(blocked.at("/data/seats").isArray() && blocked.at("/data/seats").isEmpty()).isTrue();
+        assertThat(book(90, seat.id(), end, end.plusHours(1)).path("code").asInt())
+                .isEqualTo(SeatError.OVERLAP.getCode());
+
+        db.update("UPDATE seat_room_availability_blocks SET blocked=0, version=2 WHERE source_id='repair81b'");
+        assertThat(http.getForObject(adjacent, JsonNode.class).at("/data/seats/0/id").asLong()).isEqualTo(seat.id());
+        assertThat(book(90, seat.id(), end, end.plusHours(1)).path("code").asInt()).isEqualTo(200);
+        assertThat(book(90, seat.id(), start, end).path("code").asInt()).isEqualTo(SeatError.OVERLAP.getCode());
+        assertThat(occupy(confirmed).at("/data/outcome").asText()).isEqualTo("CONFIRMED");
     }
 
     @Test

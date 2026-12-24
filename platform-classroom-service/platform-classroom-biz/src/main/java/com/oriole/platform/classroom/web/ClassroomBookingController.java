@@ -1,6 +1,7 @@
 package com.oriole.platform.classroom.web;
 
 import com.oriole.platform.classroom.api.ClassroomModels.*;
+import com.oriole.platform.classroom.api.ClassroomPermissions;
 import com.oriole.platform.classroom.service.ClassroomBookingService;
 import com.oriole.platform.common.api.R;
 import com.oriole.platform.common.security.exception.*;
@@ -21,37 +22,37 @@ public class ClassroomBookingController {
     @PostMapping
     public R<Booking> apply(@RequestHeader(value = "Authorization", required = false) String auth,
             @RequestBody @Valid Apply request) {
-        return R.ok(bookings.apply(authorize(auth, "classroom:apply"), request));
+        return R.ok(bookings.apply(authorize(auth, ClassroomPermissions.APPLY), request));
     }
 
     @GetMapping("/mine")
     public R<List<Booking>> mine(@RequestHeader(value = "Authorization", required = false) String auth,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
-        return R.ok(bookings.mine(authorize(auth, "classroom:apply"), page, size));
+        return R.ok(bookings.mine(authorize(auth, ClassroomPermissions.APPLY), page, size));
     }
 
     @GetMapping("/first-review")
     public R<List<Booking>> firstQueue(@RequestHeader(value = "Authorization", required = false) String auth,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
-        return R.ok(bookings.pending(authorize(auth, "classroom:review:first"), false, page, size));
+        return R.ok(bookings.pending(authorize(auth, ClassroomPermissions.REVIEW_FIRST), false, page, size));
     }
 
     @GetMapping("/final-review")
     public R<List<Booking>> finalQueue(@RequestHeader(value = "Authorization", required = false) String auth,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
-        return R.ok(bookings.pending(authorize(auth, "classroom:review:final"), true, page, size));
+        return R.ok(bookings.pending(authorize(auth, ClassroomPermissions.REVIEW_FINAL), true, page, size));
     }
 
     @PostMapping("/{id}/first-review")
     public R<Status> first(@RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable String id, @RequestBody @Valid Review review) {
-        return R.ok(bookings.review(id, authorize(auth, "classroom:review:first"), review, false));
+        return R.ok(bookings.review(id, authorize(auth, ClassroomPermissions.REVIEW_FIRST), review, false));
     }
 
     @PostMapping("/{id}/final-review")
     public R<Status> last(@RequestHeader(value = "Authorization", required = false) String auth,
             @PathVariable String id, @RequestBody @Valid Review review) {
-        return R.ok(bookings.review(id, authorize(auth, "classroom:review:final"), review, true));
+        return R.ok(bookings.review(id, authorize(auth, ClassroomPermissions.REVIEW_FINAL), review, true));
     }
 
     private long authorize(String auth, String permission) {

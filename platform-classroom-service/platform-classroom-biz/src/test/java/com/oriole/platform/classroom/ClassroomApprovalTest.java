@@ -101,6 +101,31 @@ class ClassroomApprovalTest {
     }
 
     @Test
+    void reviewPermissionsAreIndependentForQueuesAndDecisions() {
+        String id = submit(71);
+        grant(72, "classroom:review:first");
+        grant(73, "classroom:review:final");
+        var approval = new Review(Decision.APPROVE, "同意");
+        assertThat(queueStatus(73, "/first-review")).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(post(73, id + "/first-review", approval).path("code").asInt()).isEqualTo(1231);
+        assertThat(queueStatus(72, "/first-review")).isEqualTo(HttpStatus.OK);
+        assertThat(post(72, id + "/first-review", approval).path("data").asText()).isEqualTo("FINAL_REVIEW");
+
+        assertThat(queueStatus(72, "/final-review")).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(post(72, id + "/final-review", approval).path("code").asInt()).isEqualTo(1231);
+        assertThat(queueStatus(73, "/final-review")).isEqualTo(HttpStatus.OK);
+        var reject = new Review(Decision.REJECT, "驳回");
+        assertThat(post(73, id + "/final-review", reject).path("data").asText()).isEqualTo("REJECTED");
+        assertThat(service.mine(71, 1, 10).getFirst().status()).isEqualTo(Status.REJECTED);
+    }
+
+    private HttpStatusCode queueStatus(long user, String suffix) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth("user" + user);
+        return http.exchange(PATH + suffix, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class).getStatusCode();
+    }
+
+    @Test
     void concurrentFirstReviewsHaveOneWinner() throws Exception {
         String id = submit(40);
         grant(41, "classroom:review:first");
