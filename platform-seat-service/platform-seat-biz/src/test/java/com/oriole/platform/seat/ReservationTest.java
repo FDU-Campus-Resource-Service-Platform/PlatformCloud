@@ -7,7 +7,10 @@ import com.oriole.platform.identity.api.IdentityModels.UserView;
 import com.oriole.platform.resource.api.ResourceCatalogClient;
 import com.oriole.platform.resource.api.ResourceModels.SeatView;
 import com.oriole.platform.seat.api.ReservationModels.ReserveSeat;
+import com.oriole.platform.seat.api.RoomOccupancyClient;
+import com.oriole.platform.seat.api.RoomOccupancyClient.Request;
 import com.oriole.platform.seat.error.SeatError;
+import java.util.UUID;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -27,15 +30,17 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 @ActiveProfiles("test")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "seat.classroom-token=test-only")
 class ReservationTest {
     @Autowired TestRestTemplate http;
+    @Autowired JdbcTemplate db;
     @MockBean IdentityAuthorizationClient identity;
     @MockBean ResourceCatalogClient catalog;
 
@@ -93,6 +98,119 @@ class ReservationTest {
         when(catalog.activeSeats(1, null, null, null, null, 8L, 0, 1)).thenReturn(R.ok(List.of()));
         assertThat(book(3, 8, start, end).path("code").asInt()).isEqualTo(SeatError.UNAVAILABLE.getCode());
         assertThat(mine(3).path("data").size()).isZero();
+    }
+
+    @Test
+    void wholeRoomBlocksSearchAndWritesOnlyDuringOverlap() {
+        var seat = roomSeat(31);
+        var other = roomSeat(32);
+        var second = new SeatView(330L, 31L, "B", "B", "STANDARD", List.of(), "ACTIVE");
+        when(catalog.listSeats(31)).thenReturn(R.ok(List.of(seat, second)));
+        when(catalog.activeSeats(1, null, null, null, null, null, 0, 51))
+                .thenReturn(R.ok(List.of(seat, second, other)));
+        var request = occupancy(31, start, end);
+        JsonNode receipt = occupy(request);
+        assertThat(receipt.at("/data/outcome").asText()).isEqualTo("CONFIRMED");
+        assertThat(occupy(request)).isEqualTo(receipt);
+        assertThat(occupy(new Request(request.applicationId(), 31, start, end.plusHours(1))).path("code").asInt())
+                .isEqualTo(SeatError.APPLICATION_MISMATCH.getCode());
+        assertThat(occupy(occupancy(31, start.plusMinutes(1), end)).at("/data/outcome").asText()).isEqualTo("CONFLICT");
+        String search = "/api/seat/search?campusId=1&startsAt=" + start + "&endsAt=" + end;
+        JsonNode seats = http.getForObject(search, JsonNode.class).at("/data/seats");
+        assertThat(seats.size()).isOne();
+        assertThat(seats.get(0).get("id").asLong()).isEqualTo(other.id());
+        assertThat(book(90, seat.id(), start, end).path("code").asInt()).isEqualTo(SeatError.OVERLAP.getCode());
+        assertThat(book(90, seat.id(), end, end.plusHours(1)).path("code").asInt()).isEqualTo(200);
+        assertThat(occupy(occupancy(31, start.minusHours(1), start)).at("/data/outcome").asText()).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void refusesExistingBookingsAndMaintenanceWithoutLeavingABlock() {
+        var seat = roomSeat(41);
+        assertThat(book(90, seat.id(), start, end).path("code").asInt()).isEqualTo(200);
+        assertThat(occupy(occupancy(41, start.minusMinutes(1), end)).at("/data/outcome").asText()).isEqualTo("CONFLICT");
+        roomSeat(42);
+        db.update("""
+                INSERT INTO seat_room_availability_blocks(room_id, source_type, source_id, version, blocked)
+                VALUES (42, 'MAINTENANCE', 'repair42', 1, 1)
+                """);
+        var blocked = occupancy(42, start, end);
+        assertThat(occupy(blocked).at("/data/outcome").asText()).isEqualTo("CONFLICT");
+        db.update("UPDATE seat_room_availability_blocks SET blocked=0 WHERE room_id=42");
+        assertThat(occupy(blocked).at("/data/outcome").asText()).isEqualTo("CONFLICT");
+        assertThat(occupy(occupancy(42, start, end)).at("/data/outcome").asText()).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void failedCatalogCanRetryAndLateFirstDeliveryExpires() {
+        var request = occupancy(51, start, end);
+        assertThat(http.postForObject(RoomOccupancyClient.PATH, request, JsonNode.class).path("code").asInt())
+                .isEqualTo(SeatError.INTERNAL_TOKEN_INVALID.getCode());
+        assertThat(occupy(request).path("code").asInt()).isEqualTo(SeatError.CATALOG_FAILED.getCode());
+        roomSeat(51);
+        assertThat(occupy(request).at("/data/outcome").asText()).isEqualTo("CONFIRMED");
+        var late = occupancy(51, start.minusDays(2), end.minusDays(2));
+        assertThat(occupy(late).at("/data/outcome").asText()).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void concurrentRedeliveryReturnsOneDurableReceipt() throws Exception {
+        roomSeat(71);
+        var request = occupancy(71, start, end);
+        var release = new CountDownLatch(1);
+        Callable<JsonNode> send = () -> {
+            release.await();
+            return occupy(request);
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(send);
+            var second = pool.submit(send);
+            release.countDown();
+            var receipt = first.get(10, TimeUnit.SECONDS);
+            assertThat(receipt.at("/data/outcome").asText()).isEqualTo("CONFIRMED");
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(receipt);
+        }
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM seat_classroom_occupancies WHERE application_id=?",
+                Integer.class, request.applicationId())).isOne();
+    }
+
+    @Test
+    void simultaneousIndividualAndWholeRoomBookingsHaveOneWinner() throws Exception {
+        var seat = roomSeat(61);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var individual = pool.submit(() -> {
+                release.await();
+                return book(90, seat.id(), start, end).path("code").asInt();
+            });
+            var room = pool.submit(() -> {
+                release.await();
+                return occupy(occupancy(61, start, end)).at("/data/outcome").asText();
+            });
+            release.countDown();
+            int code = individual.get(10, TimeUnit.SECONDS);
+            assertThat(code).isIn(200, SeatError.OVERLAP.getCode());
+            assertThat(room.get(10, TimeUnit.SECONDS)).isEqualTo(code == 200 ? "CONFLICT" : "CONFIRMED");
+        }
+    }
+
+    private SeatView roomSeat(long roomId) {
+        var seat = new SeatView(roomId * 10, roomId, "A", "A", "STANDARD", List.of(), "ACTIVE");
+        when(catalog.listSeats(roomId)).thenReturn(R.ok(List.of(seat)));
+        when(catalog.activeSeats(1, null, null, null, null, seat.id(), 0, 1)).thenReturn(R.ok(List.of(seat)));
+        when(identity.currentUser("Bearer student90"))
+                .thenReturn(R.ok(new UserView(90L, "student90", "", "", "ACTIVE", Set.of(), null)));
+        return seat;
+    }
+
+    private Request occupancy(long roomId, LocalDateTime from, LocalDateTime to) {
+        return new Request(UUID.randomUUID().toString(), roomId, from, to);
+    }
+
+    private JsonNode occupy(Request request) {
+        var headers = new HttpHeaders();
+        headers.set(RoomOccupancyClient.TOKEN_HEADER, "test-only");
+        return http.postForObject(RoomOccupancyClient.PATH, new HttpEntity<>(request, headers), JsonNode.class);
     }
 
     private Callable<JsonNode> competingRequest(long id, CountDownLatch ready, CountDownLatch release,

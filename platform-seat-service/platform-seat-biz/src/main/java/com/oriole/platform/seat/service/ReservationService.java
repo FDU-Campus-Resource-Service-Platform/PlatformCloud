@@ -9,6 +9,7 @@ import com.oriole.platform.seat.api.ReservationModels.Reservation;
 import com.oriole.platform.seat.api.ReservationModels.ReserveSeat;
 import com.oriole.platform.seat.error.SeatError;
 import com.oriole.platform.seat.repository.ReservationMapper;
+import com.oriole.platform.seat.repository.RoomOccupancyMapper;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -26,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReservationService {
     private final ResourceCatalogClient catalog;
     private final ReservationMapper reservations;
+    private final RoomOccupancyMapper rooms;
+    private final RoomOccupancyService occupancy;
 
     public record AvailableSeats(List<SeatView> seats, Long nextAfterId) {
     }
@@ -44,16 +47,20 @@ public class ReservationService {
             return new AvailableSeats(List.of(), null);
         }
         Set<Long> busy = reservations.occupied(page.stream().map(SeatView::id).toList(), startsAt, endsAt);
-        return new AvailableSeats(page.stream().filter(seat -> !busy.contains(seat.id())).toList(),
+        Set<Long> blocked = rooms.blockedRooms(page.stream().map(SeatView::roomId).distinct().toList(), startsAt, endsAt);
+        return new AvailableSeats(page.stream()
+                .filter(seat -> !blocked.contains(seat.roomId()) && !busy.contains(seat.id())).toList(),
                 hasMore ? page.getLast().id() : null);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Reservation reserve(long userId, ReserveSeat request) {
         validateInterval(request.startsAt(), request.endsAt());
-        if (catalogSeats(catalog.activeSeats(request.campusId(), null, null, null, null,
-                request.seatId(), 0, 1)).isEmpty()) {
-            throw new ServiceException(SeatError.UNAVAILABLE);
+        SeatView seat = catalogSeats(catalog.activeSeats(request.campusId(), null, null, null, null,
+                request.seatId(), 0, 1)).stream().findFirst().orElseThrow(() -> new ServiceException(SeatError.UNAVAILABLE));
+        occupancy.lockRoom(seat.roomId());
+        if (!rooms.blockedRooms(List.of(seat.roomId()), request.startsAt(), request.endsAt()).isEmpty()) {
+            throw new ServiceException(SeatError.OVERLAP);
         }
         // 空座位也须有一行可锁；跨实例请求在同一事务内依次查重、写入。
         reservations.ensureLock(request.seatId());
