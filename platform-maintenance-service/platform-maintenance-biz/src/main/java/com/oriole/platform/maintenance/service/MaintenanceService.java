@@ -9,6 +9,7 @@ import com.oriole.platform.identity.api.IdentityModels.PermissionCheckResponse;
 import com.oriole.platform.maintenance.api.MaintenanceModels.AcceptanceRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.AssignmentRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.CompletionRequest;
+import com.oriole.platform.maintenance.api.MaintenanceModels.DispatchTicket;
 import com.oriole.platform.maintenance.api.MaintenanceModels.EvaluationRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.ReportRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.TicketEventView;
@@ -128,15 +129,22 @@ public class MaintenanceService {
                 .stream().map(this::toView).toList();
     }
 
-    public TicketView get(long ticketId, long viewerUserId) {
+    public List<DispatchTicket> listForDispatch(boolean assigned, long page, long size) {
+        validatePage(page, size);
+        TicketStatus status = assigned ? TicketStatus.ASSIGNED : TicketStatus.REPORTED;
+        return ticketMapper.listForDispatch(status, size, (page - 1) * size).stream()
+                .map(this::toDispatchTicket).toList();
+    }
+
+    public TicketView get(long ticketId, long viewerUserId, boolean administrator) {
         MaintenanceTicket ticket = requireTicket(ticketId);
-        requireParticipant(ticket, viewerUserId);
+        requireViewer(ticket, viewerUserId, administrator);
         return toView(ticket);
     }
 
-    public List<TicketEventView> events(long ticketId, long viewerUserId) {
+    public List<TicketEventView> events(long ticketId, long viewerUserId, boolean administrator) {
         MaintenanceTicket ticket = requireTicket(ticketId);
-        requireParticipant(ticket, viewerUserId);
+        requireViewer(ticket, viewerUserId, administrator);
         return eventMapper.selectList(new QueryWrapper<MaintenanceTicketEvent>()
                 .eq("ticket_id", ticketId).orderByAsc("id")).stream()
                 .map(event -> new TicketEventView(event.getId(), event.getTicketId(), event.getActorUserId(),
@@ -148,14 +156,22 @@ public class MaintenanceService {
     }
 
     @Transactional
-    public TicketView assign(long ticketId, long dispatcherUserId, AssignmentRequest request) {
+    public DispatchTicket assign(long ticketId, long dispatcherUserId, AssignmentRequest request) {
         R<PermissionCheckResponse> permission = identityClient.checkPermission(identityInternalToken,
                 new PermissionCheckRequest(request.technicianUserId(), "maintenance:operate"));
-        if (permission.data() == null || !permission.data().allowed()) {
+        if (permission == null || !Integer.valueOf(200).equals(permission.code())
+                || permission.data() == null || !permission.data().allowed()) {
             throw new ServiceException(MaintenanceError.TICKET_TECHNICIAN_PERMISSION_REQUIRED);
         }
         MaintenanceTicket ticket = requireTicketForUpdate(ticketId);
-        if (ticket.getStatus() != TicketStatus.REPORTED && ticket.getStatus() != TicketStatus.ASSIGNED) {
+        // 在行锁内对照调度员看到的维修人，避免把另一人的派单静默覆盖为改派。
+        Long previous = request.previousTechnicianUserId();
+        boolean firstAssignment = ticket.getStatus() == TicketStatus.REPORTED
+                && previous == null && ticket.getAssignedTechnicianUserId() == null;
+        boolean reassignment = ticket.getStatus() == TicketStatus.ASSIGNED && previous != null
+                && previous.equals(ticket.getAssignedTechnicianUserId())
+                && !previous.equals(request.technicianUserId());
+        if (!firstAssignment && !reassignment) {
             throw new ServiceException(MaintenanceError.TICKET_STATE_INVALID);
         }
         TicketStatus from = ticket.getStatus();
@@ -167,7 +183,7 @@ public class MaintenanceService {
         notifyUser(request.technicianUserId(), "您收到一条物业报修工单", ticket.getTitle(), ticket.getId());
         log.info("maintenance ticket status changed. ticketId={} from={} to={} technicianUserId={}",
                 ticketId, from, ticket.getStatus(), request.technicianUserId());
-        return toView(ticket);
+        return toDispatchTicket(ticket);
     }
 
     @Transactional
@@ -309,10 +325,9 @@ public class MaintenanceService {
         return ticket;
     }
 
-    private void requireParticipant(MaintenanceTicket ticket, long userId) {
-        if (!ticket.getReporterUserId().equals(userId)
-                && (ticket.getAssignedTechnicianUserId() == null
-                        || !ticket.getAssignedTechnicianUserId().equals(userId))) {
+    private void requireViewer(MaintenanceTicket ticket, long userId, boolean administrator) {
+        if (!administrator && !ticket.getReporterUserId().equals(userId)
+                && !Long.valueOf(userId).equals(ticket.getAssignedTechnicianUserId())) {
             throw new ServiceException(MaintenanceError.TICKET_OWNER_REQUIRED);
         }
     }
@@ -383,6 +398,13 @@ public class MaintenanceService {
             log.warn("maintenance notification request failed. ticketId={} recipientUserId={}",
                     ticketId, userId, exception);
         }
+    }
+
+    private DispatchTicket toDispatchTicket(MaintenanceTicket ticket) {
+        return new DispatchTicket(ticket.getId(), ticket.getAssignedTechnicianUserId(),
+                ticket.getRoomId(), ticket.getSeatId(), ticket.getTitle(), ticket.getDescription(),
+                ticket.getUrgency(), ticket.getStatus(), ticket.getEscalatedAt() != null,
+                ticket.getDeadlineAt(), ticket.getCreatedAt());
     }
 
     private TicketView toView(MaintenanceTicket ticket) {

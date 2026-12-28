@@ -21,6 +21,15 @@ public interface MaintenanceTicketMapper extends BaseMapper<MaintenanceTicket> {
     List<MaintenanceTicket> listByReporter(@Param("userId") long userId,
             @Param("limit") long limit, @Param("offset") long offset);
 
+    @Select("""
+            SELECT id, assigned_technician_user_id, room_id, seat_id, title, description,
+                   urgency, status, escalated_at, deadline_at, created_at
+            FROM maintenance_tickets WHERE status = #{status}
+            ORDER BY deadline_at, id LIMIT #{limit} OFFSET #{offset}
+            """)
+    List<MaintenanceTicket> listForDispatch(@Param("status") TicketStatus status,
+            @Param("limit") long limit, @Param("offset") long offset);
+
     @Select("SELECT * FROM maintenance_tickets "
             + "WHERE status <> 'CLOSED' AND escalated_at IS NULL AND deadline_at <= #{now} "
             + "ORDER BY deadline_at ASC LIMIT #{limit}")

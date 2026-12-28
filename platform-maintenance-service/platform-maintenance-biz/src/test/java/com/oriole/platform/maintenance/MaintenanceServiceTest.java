@@ -1,13 +1,17 @@
 package com.oriole.platform.maintenance;
 
+import com.oriole.platform.common.api.R;
 import com.oriole.platform.common.core.exception.ServiceException;
 import com.oriole.platform.identity.api.IdentityAuthorizationClient;
+import com.oriole.platform.identity.api.IdentityModels.PermissionCheckRequest;
 import com.oriole.platform.identity.api.IdentityModels.PermissionCheckResponse;
 import com.oriole.platform.maintenance.api.MaintenanceModels.AcceptanceRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.AssignmentRequest;
+import com.oriole.platform.maintenance.api.MaintenanceModels.EvaluationRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.TicketStatus;
 import com.oriole.platform.maintenance.api.MaintenanceModels.Urgency;
 import com.oriole.platform.maintenance.domain.MaintenanceTicket;
+import com.oriole.platform.maintenance.error.MaintenanceError;
 import com.oriole.platform.maintenance.repository.MaintenanceTicketEventMapper;
 import com.oriole.platform.maintenance.repository.MaintenanceTicketMapper;
 import com.oriole.platform.maintenance.service.MaintenanceService;
@@ -31,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -86,15 +91,68 @@ class MaintenanceServiceTest {
     void dispatchRequiresTargetTechnicianPermissionBeforeChangingTicket() {
         MaintenanceTicket ticket = ticket(TicketStatus.REPORTED);
         ticket.setAssignedTechnicianUserId(null);
-        when(identityClient.checkPermission(eq("identity-test"), any()))
-                .thenReturn(com.oriole.platform.common.api.R.ok(new PermissionCheckResponse(true)));
+        when(identityClient.checkPermission("identity-test", new PermissionCheckRequest(20L, "maintenance:operate")))
+                .thenReturn(R.ok(new PermissionCheckResponse(true)));
         when(ticketMapper.selectForUpdate(12L)).thenReturn(ticket);
 
-        var result = maintenanceService.assign(12, 30, new AssignmentRequest(20L));
+        var result = maintenanceService.assign(12, 30, new AssignmentRequest(20L, null));
 
         assertThat(result.status()).isEqualTo(TicketStatus.ASSIGNED);
         assertThat(result.assignedTechnicianUserId()).isEqualTo(20L);
         verify(ticketMapper).updateById(ticket);
+    }
+
+    @Test
+    void staleOrDuplicateDispatchCannotOverwriteTheCurrentTechnician() {
+        MaintenanceTicket ticket = ticket(TicketStatus.ASSIGNED);
+        when(ticketMapper.selectForUpdate(12L)).thenReturn(ticket);
+        when(identityClient.checkPermission(eq("identity-test"), any()))
+                .thenReturn(R.ok(new PermissionCheckResponse(true)));
+
+        for (var request : List.of(new AssignmentRequest(21L, null), new AssignmentRequest(21L, 19L),
+                new AssignmentRequest(20L, 20L))) {
+            assertThatThrownBy(() -> maintenanceService.assign(12, 30, request))
+                    .isInstanceOf(ServiceException.class)
+                    .hasMessage(MaintenanceError.TICKET_STATE_INVALID.getMsg());
+        }
+
+        assertThat(ticket.getAssignedTechnicianUserId()).isEqualTo(20L);
+        verify(ticketMapper, never()).updateById(any(MaintenanceTicket.class));
+        verifyNoInteractions(eventMapper, supportClient);
+    }
+
+    @Test
+    void dispatchRechecksPermissionEvenIfTheTechnicianAppearedInTheDirectory() {
+        when(identityClient.checkPermission("identity-test", new PermissionCheckRequest(21L, "maintenance:operate")))
+                .thenReturn(R.ok(new PermissionCheckResponse(false)));
+
+        assertThatThrownBy(() -> maintenanceService.assign(12, 30, new AssignmentRequest(21L, 20L)))
+                .isInstanceOf(ServiceException.class)
+                .hasMessage(MaintenanceError.TICKET_TECHNICIAN_PERMISSION_REQUIRED.getMsg());
+
+        verifyNoInteractions(ticketMapper, eventMapper, supportClient);
+    }
+
+    @Test
+    void unrelatedUsersCannotReadTicketOrEventsAndOnlyTheReporterCanEvaluateOnce() {
+        MaintenanceTicket ticket = ticket(TicketStatus.CLOSED);
+        when(ticketMapper.selectById(12L)).thenReturn(ticket);
+        when(ticketMapper.selectForUpdate(12L)).thenReturn(ticket);
+        var evaluation = new EvaluationRequest(4, "已修复");
+
+        assertThatThrownBy(() -> maintenanceService.get(12, 30, false))
+                .isInstanceOf(ServiceException.class).hasMessage(MaintenanceError.TICKET_OWNER_REQUIRED.getMsg());
+        assertThatThrownBy(() -> maintenanceService.events(12, 30, false))
+                .isInstanceOf(ServiceException.class).hasMessage(MaintenanceError.TICKET_OWNER_REQUIRED.getMsg());
+        assertThatThrownBy(() -> maintenanceService.evaluate(12, 20, evaluation))
+                .isInstanceOf(ServiceException.class).hasMessage(MaintenanceError.TICKET_OWNER_REQUIRED.getMsg());
+        verifyNoInteractions(eventMapper, supportClient);
+
+        assertThat(maintenanceService.evaluate(12, 10, evaluation).rating()).isEqualTo(4);
+        assertThatThrownBy(() -> maintenanceService.evaluate(12, 10, evaluation))
+                .isInstanceOf(ServiceException.class).hasMessage(MaintenanceError.TICKET_ALREADY_EVALUATED.getMsg());
+        verify(ticketMapper).updateById(ticket);
+        verify(eventMapper).insert(any());
     }
 
     @Test
@@ -130,6 +188,9 @@ class MaintenanceServiceTest {
                 .isInstanceOf(ServiceException.class);
 
         verify(ticketMapper, never()).listByReporter(anyLong(), anyLong(), anyLong());
+        assertThatThrownBy(() -> maintenanceService.listForDispatch(true, Long.MAX_VALUE, 100))
+                .isInstanceOf(ServiceException.class).hasMessage(MaintenanceError.TICKET_INVALID_PAGE.getMsg());
+        verify(ticketMapper, never()).listForDispatch(any(), anyLong(), anyLong());
     }
 
     @Test

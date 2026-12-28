@@ -7,15 +7,28 @@
 | 任务书要求 | 细化规则 | 实现位置 | 验收方式 |
 | --- | --- | --- | --- |
 | 故障上报 | 报修人提交房间、可选座位、标题、描述和紧急程度；M3 通过资源目录确认房间及座位归属 | `MaintenanceController.report`、`MaintenanceService.report` | 房间/座位不存在时拒绝；成功时生成 `REPORTED` 工单和事件 |
-| 派单 | 仅 `maintenance:dispatch` 可派单；目标用户必须有 `maintenance:operate`；状态为 `REPORTED` 或可重新指派的 `ASSIGNED` | `MaintenanceController.assign`、`MaintenanceService.assign` | 身份服务权限检查；校验事件及通知 |
+| 派单与改派 | 调度员按截止时间查看待派单和可改派工单。新维修人须启用且具备维修权限。仅在开始维修前允许改派 | `MaintenanceController.dispatch`、`IdentityController.technicians`、`MaintenanceService.assign` | 核对权限、重复提交和过期改派，失败时不能覆盖原维修人或产生通知 |
 | 开始维修 | 当前维修人将 `ASSIGNED` 推进到 `IN_PROGRESS` | `MaintenanceService.start` | 非维修人和非法状态拒绝；创建 M1 房间下架 outbox 记录 |
 | 超时升级 | 普通工单 24 小时、紧急工单 4 小时；每 5 分钟扫描。首次越期只升级一次，记录等级与事件并通知报修人和维修人 | `MaintenanceEscalationTask`、`MaintenanceService.escalateExpired` | 条件更新保证多个实例竞争时只有一个实例写升级事件 |
 | 提交完工 | 当前维修人只能从 `IN_PROGRESS` 提交完工，状态进入 `WAITING_ACCEPTANCE` | `MaintenanceService.complete` | 记录维修说明并通知报修人；此时不恢复座位 |
 | 验收通过 | 原报修人将 `WAITING_ACCEPTANCE` 关闭为 `CLOSED` | `MaintenanceService.accept` | 写入 M1 解除下架 outbox 记录 |
-| 验收驳回 | 原报修人将 `WAITING_ACCEPTANCE` 退回 `IN_PROGRESS`；按原紧急程度重置时限 | `MaintenanceService.accept` | 记录驳回意见并重新提交 M1 下架操作 |
+| 验收驳回 | 原报修人将 `WAITING_ACCEPTANCE` 退回 `IN_PROGRESS`，按原紧急程度重置时限，清空本轮升级时间，保留累计等级 | `MaintenanceService.accept`、`MaintenanceTicket.escalatedAt` | 重新读库，下一轮逾期只升级一次。驳回时继续下架，第二轮意见留空时不沿用旧意见，历史保留在事件中 |
 | 服务评价 | 原报修人只能对 `CLOSED` 工单评价一次，评分为 1 到 5 | `MaintenanceService.evaluate` | 状态、重复评价及评分校验 |
 
-所有状态迁移都在事务中同时写入工单和事件表；详情只允许报修人、当前维修人或有权管理员读取。工单状态和主数据/预约状态由各自服务持有，M3 不访问其他服务的数据库。
+所有状态迁移都在事务中同时写入工单和事件表。详情及时间线限具备业务权限的原报修人、当前维修人或系统管理员读取。管理员查看权限不代替验收、评价的本人校验。工单、资源和预约状态由各自服务持有，M3 不访问其他服务的数据库。
+
+## Web 与调度接口
+
+PlatformView 的 `#/maintenance` 页面使用现有登录凭证。所有写操作由后端独立鉴权，前端只根据权限选择可用入口。本轮未新增数据库迁移。
+
+| 接口 | 调用条件与返回 |
+| --- | --- |
+| `GET /api/maintenance/tickets/access` | 查询本人四项能力 `report`、`dispatch`、`operate`、`accept`。日常报修账号需同时配置 `maintenance:report` 和 `maintenance:accept` 才能从本人列表完成验收 |
+| `GET /api/maintenance/tickets/dispatch` | 需要 `maintenance:dispatch`。默认仅返回 `REPORTED`，传 `assigned=true` 仅返回 `ASSIGNED`。按 `deadline_at, id` 升序，`page` 从 1 开始，`size` 为 1 至 100 |
+| `GET /api/identity/maintenance-technicians` | 身份服务校验派单权限，按 ID 升序列出持有 `maintenance:operate` 的启用账号，只返回 `id` 与 `displayName`。默认 `afterId=0`，每批最多 50 人，继续查询传上一批末尾 ID |
+| `POST /api/maintenance/tickets/{id}/assignment` | 首次派单传 `technicianUserId`。改派还须传列表中看到的原维修人 `previousTechnicianUserId`。响应改为与调度列表相同的摘要，不含报修人 ID、历史意见和评价 |
+
+派单前重新检查目标用户的维修权限，撤权后返回 `7642`。锁定工单后核对原维修人，状态或原维修人已变、改派给同一人时返回 `7621`。客户端重新读取列表，由调度员重新确认。此校验针对当前状态与原维修人，不提供完整历史版本比较。
 
 ## M3→M1 状态写回契约
 
@@ -34,4 +47,13 @@ M3 投递失败后保留 outbox 行并按递增间隔重试，单次最长间隔
 
 ## 质量检查
 
-仓库已有单元测试代码覆盖派单权限、维修人鉴权、验收通过/驳回、M1 outbox 幂等版本和失败重试、超时并发竞争及分页溢出；本次按任务安排未运行构建或测试。发布仓库也有四服务发布清单、Nacos 模板渲染和回滚测试代码。
+以下是本轮补充的验收用例和预期结果，尚未执行构建、自动化测试或真实环境联调。
+
+| 编号 | 对应测试 | 预期结果 |
+| --- | --- | --- |
+| M3-01 | `MaintenanceServiceTest`、`MaintenanceApplicationTest` | 非调度员无派单权限。队列按时限和编号分页。目标撤权、旧页面改派、重复指派不写工单事件。管理员能查看，非参与人不能查看 |
+| M3-02 | `IdentityApplicationTest`、PlatformView 的 `tests/maintenance.spec.ts` | 候选人去重并排除停用和无权限用户。三类角色通过各自入口处理工单。冲突后显示警告，已评价工单无法重复评价 |
+| M3-03 | `MaintenanceApplicationTest.reworkClearsThePersistedEscalationAndOnlyAcceptanceReleasesTheRoom` | H2 重新读取返修状态和时限，第二轮只升级一次。模拟 M1 接收，检查三次投递分别为下架、继续下架、恢复，版本等于对应 outbox 行 ID |
+| INT-01 | `SeatApplicationTest.maintenanceRedeliveryCannotReopenOrReleaseAnotherTicketsBlock` | 从 M1 接收接口写入同室两张维修工单。解除第一张后仍不可搜索或直接预约，全部解除后旧消息重投不能重新下架 |
+
+跨仓联调仍需在合并后使用真实 M3 和 M1 核对搜索、直接预约、既有个人预约与 M2 整室占用。当前 M3 分支的维修拒绝码为 `ROOM_BLOCKED`，现有 M1 主分支统一返回 `OVERLAP`。合并评审需确认公开错误码，并保留两类房间限制。

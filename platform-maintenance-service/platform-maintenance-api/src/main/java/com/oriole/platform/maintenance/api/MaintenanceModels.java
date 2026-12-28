@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 
@@ -25,13 +26,22 @@ public final class MaintenanceModels {
         URGENT
     }
 
+    public record TicketAccess(boolean report, boolean dispatch, boolean operate, boolean accept) {
+    }
+
+    public record DispatchTicket(Long id, Long assignedTechnicianUserId, Long roomId, Long seatId,
+            String title, String description, Urgency urgency, TicketStatus status, boolean escalated,
+            LocalDateTime deadlineAt, LocalDateTime createdAt) {
+    }
+
     public record ReportRequest(@NotNull Long roomId, Long seatId,
             @NotBlank @Size(max = 128) String title,
             @NotBlank @Size(max = 4000) String description,
             @NotNull Urgency urgency) {
     }
 
-    public record AssignmentRequest(@NotNull Long technicianUserId) {
+    public record AssignmentRequest(@NotNull @Positive Long technicianUserId,
+            @Positive Long previousTechnicianUserId) {
     }
 
     public record CompletionRequest(@Size(max = 2000) String repairNote) {

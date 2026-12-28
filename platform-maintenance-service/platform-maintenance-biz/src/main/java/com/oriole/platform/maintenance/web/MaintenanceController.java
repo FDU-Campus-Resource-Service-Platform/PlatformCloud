@@ -8,8 +8,10 @@ import com.oriole.platform.identity.api.IdentityModels.InternalAuthorizationResp
 import com.oriole.platform.maintenance.api.MaintenanceModels.AcceptanceRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.AssignmentRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.CompletionRequest;
+import com.oriole.platform.maintenance.api.MaintenanceModels.DispatchTicket;
 import com.oriole.platform.maintenance.api.MaintenanceModels.EvaluationRequest;
 import com.oriole.platform.maintenance.api.MaintenanceModels.ReportRequest;
+import com.oriole.platform.maintenance.api.MaintenanceModels.TicketAccess;
 import com.oriole.platform.maintenance.api.MaintenanceModels.TicketEventView;
 import com.oriole.platform.maintenance.api.MaintenanceModels.TicketView;
 import com.oriole.platform.maintenance.service.MaintenanceService;
@@ -41,6 +43,23 @@ public class MaintenanceController {
             IdentityAuthorizationClient identityClient) {
         this.maintenanceService = maintenanceService;
         this.identityClient = identityClient;
+    }
+
+    @GetMapping("/access")
+    @Operation(summary = "查询我的报修权限", description = """
+            - 用途：按当前账号的实际权限显示报修、调度、维修和验收入口。
+            - 请求：使用登录凭证，无需指定用户 ID。
+            - 约束：只查询本人；所有工单操作仍需单独鉴权。
+            - 处理：从身份服务获取当前授权，系统管理员具备全部入口权限。
+            - 失败：缺少登录凭证 -> PermissionError.NOT_LOGIN。
+            - 响应：返回 report、dispatch、operate、accept 四个布尔值。
+            """)
+    public R<TicketAccess> access(@RequestHeader(name = "Authorization", required = false) String authorization) {
+        InternalAuthorizationResponse user = identity(authorization, "maintenance:report", false);
+        boolean admin = user.roles().contains("SYSTEM_ADMIN");
+        return R.ok(new TicketAccess(user.permitted(), admin || user.permissions().contains("maintenance:dispatch"),
+                admin || user.permissions().contains("maintenance:operate"),
+                admin || user.permissions().contains("maintenance:accept")));
     }
 
     @PostMapping
@@ -76,6 +95,24 @@ public class MaintenanceController {
         return R.ok(maintenanceService.listReported(userId, page, size));
     }
 
+    @GetMapping("/dispatch")
+    @Operation(summary = "分页查询可派工单", description = """
+            - 用途：调度员查看待派单或已派单但尚未开始维修的工单。
+            - 请求：assigned 默认为 false；page 从 1 开始，size 范围为 1 至 100。
+            - 约束：须拥有 maintenance:dispatch 权限；不能查询维修中或已完工的工单。
+            - 处理：按截止时间、工单 ID 升序排列，不返回报修人身份或历史意见。
+            - 失败：缺少派单权限 -> PermissionError.PERMISSION_DENIED；分页参数超出范围 -> MaintenanceError.TICKET_INVALID_PAGE。
+            - 响应：assigned 为 false 时返回待派单列表，为 true 时返回可改派列表。
+            """)
+    public R<List<DispatchTicket>> dispatch(
+            @RequestHeader(name = "Authorization", required = false) String authorization,
+            @RequestParam(defaultValue = "false") boolean assigned,
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "20") long size) {
+        identity(authorization, "maintenance:dispatch");
+        return R.ok(maintenanceService.listForDispatch(assigned, page, size));
+    }
+
     @GetMapping("/assigned")
     @Operation(summary = "分页查询待维修工单", description = """
             - 用途：查看分派给当前维修人员的工单。
@@ -105,8 +142,8 @@ public class MaintenanceController {
     public R<TicketView> get(
             @RequestHeader(name = "Authorization", required = false) String authorization,
             @PathVariable long ticketId) {
-        long userId = participant(authorization);
-        return R.ok(maintenanceService.get(ticketId, userId));
+        InternalAuthorizationResponse viewer = viewer(authorization);
+        return R.ok(maintenanceService.get(ticketId, viewer.userId(), viewer.roles().contains("SYSTEM_ADMIN")));
     }
 
     @GetMapping("/{ticketId}/events")
@@ -121,20 +158,20 @@ public class MaintenanceController {
     public R<List<TicketEventView>> events(
             @RequestHeader(name = "Authorization", required = false) String authorization,
             @PathVariable long ticketId) {
-        long userId = participant(authorization);
-        return R.ok(maintenanceService.events(ticketId, userId));
+        InternalAuthorizationResponse viewer = viewer(authorization);
+        return R.ok(maintenanceService.events(ticketId, viewer.userId(), viewer.roles().contains("SYSTEM_ADMIN")));
     }
 
     @PostMapping("/{ticketId}/assignment")
     @Operation(summary = "指派维修人员", description = """
             - 用途：将新报修工单分配给具备维修权限的用户。
-            - 请求：ticketId 为工单 ID；technicianUserId 为维修人员的身份 ID。
+            - 请求：technicianUserId 为新维修人 ID，改派时须提供列表中的 previousTechnicianUserId，首次派单省略。
             - 约束：调用者须拥有 maintenance:dispatch 权限；目标用户须拥有 maintenance:operate 权限；工单须处于 REPORTED 或 ASSIGNED。
-            - 处理：设置当前维修人并进入 ASSIGNED，记录事件并发送站内通知。
+            - 处理：加锁核对原维修人，拒绝重复指派或过期操作，成功后记录事件并通知新维修人。
             - 失败：工单不存在 -> MaintenanceError.TICKET_NOT_FOUND；工单状态不允许 -> MaintenanceError.TICKET_STATE_INVALID；目标用户无维修权限 -> MaintenanceError.TICKET_TECHNICIAN_PERMISSION_REQUIRED。
-            - 响应：返回已指派工单。
+            - 响应：返回与派单列表相同的工单摘要，不含报修人身份和历史意见。
             """)
-    public R<TicketView> assign(
+    public R<DispatchTicket> assign(
             @RequestHeader(name = "Authorization", required = false) String authorization,
             @PathVariable long ticketId, @Valid @RequestBody AssignmentRequest request) {
         long dispatcherUserId = identity(authorization, "maintenance:dispatch").userId();
@@ -205,28 +242,24 @@ public class MaintenanceController {
         return R.ok(maintenanceService.evaluate(ticketId, reporterUserId, request));
     }
 
-    private long participant(String authorization) {
-        InternalAuthorizationResponse reporter = identity(authorization, "maintenance:report", false);
-        if (reporter.permitted()) {
-            return reporter.userId();
-        }
-        return identity(authorization, "maintenance:operate").userId();
-    }
-
-    private InternalAuthorizationResponse identity(String authorization, String permission) {
-        InternalAuthorizationResponse user = identity(authorization, permission, true);
-        if (!user.permitted()) {
+    private InternalAuthorizationResponse viewer(String authorization) {
+        InternalAuthorizationResponse user = identity(authorization, "maintenance:report", false);
+        if (!user.permitted() && !user.permissions().contains("maintenance:operate")) {
             throw new PermissionException(PermissionError.PERMISSION_DENIED, HttpStatus.FORBIDDEN);
         }
         return user;
     }
 
+    private InternalAuthorizationResponse identity(String authorization, String permission) {
+        return identity(authorization, permission, true);
+    }
+
     private InternalAuthorizationResponse identity(String authorization, String permission, boolean requireAllowed) {
-        if (authorization == null || !authorization.startsWith("Bearer ")) {
+        if (authorization == null || !authorization.startsWith("Bearer ") || authorization.substring(7).isBlank()) {
             throw new PermissionException(PermissionError.NOT_LOGIN);
         }
         InternalAuthorizationResponse user = identityClient.authorize(authorization, permission);
-        if (user.userId() <= 0 || (requireAllowed && !user.permitted())) {
+        if (user == null || user.userId() <= 0 || (requireAllowed && !user.permitted())) {
             throw new PermissionException(PermissionError.PERMISSION_DENIED, HttpStatus.FORBIDDEN);
         }
         return user;
