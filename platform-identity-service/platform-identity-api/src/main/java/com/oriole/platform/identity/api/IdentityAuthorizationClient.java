@@ -3,7 +3,6 @@ package com.oriole.platform.identity.api;
 import com.oriole.platform.common.api.R;
 import com.oriole.platform.identity.api.IdentityModels.UserView;
 import com.oriole.platform.identity.api.IdentityModels.InternalAuthorizationResponse;
-import com.oriole.platform.common.api.R;
 import com.oriole.platform.identity.api.IdentityModels.PermissionCheckRequest;
 import com.oriole.platform.identity.api.IdentityModels.PermissionCheckResponse;
 import org.springframework.cloud.openfeign.FeignClient;

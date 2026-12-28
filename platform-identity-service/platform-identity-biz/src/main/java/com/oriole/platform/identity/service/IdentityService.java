@@ -1,6 +1,7 @@
 package com.oriole.platform.identity.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.oriole.platform.common.core.constant.CommonError;
 import com.oriole.platform.common.core.exception.ServiceException;
 import com.oriole.platform.common.security.exception.PermissionException;
 import com.oriole.platform.common.security.exception.PermissionError;
@@ -13,6 +14,7 @@ import com.oriole.platform.identity.api.IdentityModels.PermissionCheckResponse;
 import com.oriole.platform.identity.api.IdentityModels.PermissionRequest;
 import com.oriole.platform.identity.api.IdentityModels.RoleRequest;
 import com.oriole.platform.identity.api.IdentityModels.RoleView;
+import com.oriole.platform.identity.api.IdentityModels.TechnicianOption;
 import com.oriole.platform.identity.api.IdentityModels.UpdateUserRequest;
 import com.oriole.platform.identity.api.IdentityModels.UserView;
 import com.oriole.platform.identity.api.IdentityModels.InternalAuthorizationResponse;
@@ -180,6 +182,13 @@ public class IdentityService {
         Set<String> permissions = new LinkedHashSet<>(userMapper.selectPermissionCodes(user.getId()));
         return new InternalAuthorizationResponse(user.getId(), user.getUsername(), roles, permissions,
                 roles.contains("SYSTEM_ADMIN") || permissions.contains(permissionCode));
+    }
+
+    public List<TechnicianOption> listTechnicians(long afterId) {
+        if (afterId < 0) {
+            throw new ServiceException(CommonError.REQUEST_PARAM_INVALID);
+        }
+        return userMapper.listTechnicians(afterId);
     }
 
     public List<UserView> listUsers() {

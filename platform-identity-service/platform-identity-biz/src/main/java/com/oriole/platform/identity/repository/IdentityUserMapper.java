@@ -1,11 +1,13 @@
 package com.oriole.platform.identity.repository;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.oriole.platform.identity.api.IdentityModels.TechnicianOption;
 import com.oriole.platform.identity.domain.IdentityUser;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 @Mapper
@@ -24,6 +26,19 @@ public interface IdentityUserMapper extends BaseMapper<IdentityUser> {
 
     @Select("SELECT DISTINCT p.code FROM identity_permissions p JOIN identity_role_permissions rp ON rp.permission_id = p.id JOIN identity_user_roles ur ON ur.role_id = rp.role_id WHERE ur.user_id = #{userId} ORDER BY p.code")
     List<String> selectPermissionCodes(long userId);
+
+    @Select("""
+            SELECT u.id, u.display_name AS displayName FROM identity_users u
+            WHERE u.status = 'ACTIVE' AND u.id > #{afterId}
+              AND EXISTS (
+                  SELECT 1 FROM identity_user_roles ur
+                  JOIN identity_role_permissions rp ON rp.role_id = ur.role_id
+                  JOIN identity_permissions p ON p.id = rp.permission_id
+                  WHERE ur.user_id = u.id AND p.code = 'maintenance:operate'
+              )
+            ORDER BY u.id LIMIT 50
+            """)
+    List<TechnicianOption> listTechnicians(@Param("afterId") long afterId);
 
     @Select("SELECT COUNT(*) FROM identity_users")
     long countUsers();

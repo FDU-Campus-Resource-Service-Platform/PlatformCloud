@@ -36,6 +36,9 @@ public final class IdentityModels {
             Set<String> roles, LocalDateTime createdAt) {
     }
 
+    public record TechnicianOption(long id, String displayName) {
+    }
+
     public record RoleRequest(
             @NotBlank @Size(max = 64) String code,
             @NotBlank @Size(max = 128) String name,

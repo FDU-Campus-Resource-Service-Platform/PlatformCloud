@@ -14,10 +14,13 @@ import com.oriole.platform.identity.api.IdentityModels.PermissionCheckResponse;
 import com.oriole.platform.identity.api.IdentityModels.PermissionRequest;
 import com.oriole.platform.identity.api.IdentityModels.RoleRequest;
 import com.oriole.platform.identity.api.IdentityModels.RoleView;
+import com.oriole.platform.identity.api.IdentityModels.TechnicianOption;
 import com.oriole.platform.identity.api.IdentityModels.UpdateUserRequest;
 import com.oriole.platform.identity.api.IdentityModels.UserView;
 import com.oriole.platform.identity.domain.IdentityPermission;
 import com.oriole.platform.identity.service.IdentityService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -68,6 +71,25 @@ public class IdentityController {
     public R<UserView> currentUser(
             @RequestHeader(name = "Authorization", required = false) String authorization) {
         return R.ok(identityService.currentUser(bearerToken(authorization)));
+    }
+
+    @GetMapping("/maintenance-technicians")
+    @Tag(name = "物业报修工单")
+    @Operation(summary = "查询可指派维修人员", description = """
+            - 用途：为派单和改派提供维修人员选项。
+            - 请求：afterId 为上一批最后一个用户 ID，首次可不传。
+            - 约束：须有 maintenance:dispatch 权限，候选人必须在用且持有 maintenance:operate。
+            - 处理：按用户 ID 升序返回最多 50 人，不提供完整账号资料；派单时再次校验。
+            - 失败：无派单权限 -> PermissionError.PERMISSION_DENIED；游标为负 -> CommonError.REQUEST_PARAM_INVALID。
+            - 响应：每项仅包含用户 ID 和显示名称。
+            """)
+    public R<List<TechnicianOption>> technicians(
+            @RequestHeader(name = "Authorization", required = false) String authorization,
+            @RequestParam(defaultValue = "0") long afterId) {
+        if (!identityService.authorize(bearerToken(authorization), "maintenance:dispatch").permitted()) {
+            throw new PermissionException(PermissionError.PERMISSION_DENIED, HttpStatus.FORBIDDEN);
+        }
+        return R.ok(identityService.listTechnicians(afterId));
     }
 
     @GetMapping("/users")
