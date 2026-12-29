@@ -10,16 +10,18 @@
     <packaging>pom</packaging>
 
     <name>platform-cloud</name>
-    <description>Platform Cloud Platform - Root Project</description>
+    <description>校园资源服务平台</description>
 
     <modules>
         <module>platform-common</module>
-        <module>platform-identity-service</module>
-        <module>platform-resource-service</module>
-        <module>platform-support-service</module>
-        <module>platform-seat-service</module>
-        <module>platform-classroom-service</module>
-        <module>platform-maintenance-service</module>
+        <module>platform-identity</module>
+        <module>platform-resource</module>
+        <module>platform-audit</module>
+        <module>platform-notification</module>
+        <module>platform-booking</module>
+        <module>platform-classroom</module>
+        <module>platform-maintenance</module>
+        <module>platform-bootstrap</module>
     </modules>
 
     <properties>
@@ -30,16 +32,9 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <spring-boot.version>3.2.4</spring-boot.version>
-        <spring-cloud.version>2023.0.1</spring-cloud.version>
-        <spring-cloud-alibaba.version>2023.0.1.0</spring-cloud-alibaba.version>
-
         <mybatis-plus.version>3.5.5</mybatis-plus.version>
         <mysql.version>8.0.33</mysql.version>
-
-        <hutool.version>5.8.26</hutool.version>
         <lombok.version>1.18.30</lombok.version>
-        <fastjson2.version>2.0.43</fastjson2.version>
-        <springwolf.version>1.0.0</springwolf.version>
     </properties>
 
     <dependencyManagement>
@@ -48,22 +43,6 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
                 <version>${spring-boot.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-
-            <dependency>
-                <groupId>org.springframework.cloud</groupId>
-                <artifactId>spring-cloud-dependencies</artifactId>
-                <version>${spring-cloud.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-
-            <dependency>
-                <groupId>com.alibaba.cloud</groupId>
-                <artifactId>spring-cloud-alibaba-dependencies</artifactId>
-                <version>${spring-cloud-alibaba.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -81,44 +60,43 @@
             </dependency>
 
             <dependency>
-                <groupId>cn.hutool</groupId>
-                <artifactId>hutool-all</artifactId>
-                <version>${hutool.version}</version>
-            </dependency>
-
-            <dependency>
-                <groupId>com.alibaba.fastjson2</groupId>
-                <artifactId>fastjson2</artifactId>
-                <version>${fastjson2.version}</version>
-            </dependency>
-
-            <dependency>
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-starter-validation</artifactId>
-                <version>${spring-boot.version}</version>
-            </dependency>
-
-            <dependency>
-                <groupId>io.github.springwolf</groupId>
-                <artifactId>springwolf-kafka</artifactId>
-                <version>${springwolf.version}</version>
-                <exclusions>
-                    <exclusion>
-                        <groupId>org.springframework.kafka</groupId>
-                        <artifactId>spring-kafka</artifactId>
-                    </exclusion>
-                    <exclusion>
-                        <groupId>org.apache.kafka</groupId>
-                        <artifactId>kafka-clients</artifactId>
-                    </exclusion>
-                </exclusions>
-            </dependency>
-
-
-
-            <dependency>
                 <groupId>com.oriole</groupId>
                 <artifactId>platform-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oriole</groupId>
+                <artifactId>platform-identity</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oriole</groupId>
+                <artifactId>platform-resource</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oriole</groupId>
+                <artifactId>platform-audit</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oriole</groupId>
+                <artifactId>platform-notification</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oriole</groupId>
+                <artifactId>platform-booking</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oriole</groupId>
+                <artifactId>platform-classroom</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oriole</groupId>
+                <artifactId>platform-maintenance</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

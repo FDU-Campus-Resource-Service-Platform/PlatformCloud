@@ -1,8 +1,6 @@
-# PlatformCloud 微服务日志治理指南
+# PlatformCloud 日志治理指南
 
-本文档适用于 `PlatformCloud` 仓库下所有 Java 微服务的 `*-biz` 模块。Python、NodeJS 仓库也应参考“单条日志格式与语法”部分。
-
-仓库统一使用 SLF4J、Logback、OT Java Agent、Loki / Grafana。业务代码默认使用 Lombok `@Slf4j` 注入 `org.slf4j.Logger`。业务审计日志由 `@Log` 注解承担并落库。
+各模块使用 SLF4J 和 Logback。业务代码默认使用 Lombok `@Slf4j`。业务审计通过 `AuditTrail`、管理变更事件或 `NotificationPublisher.publish` 持久化。生产日志采集按部署环境约定。
 
 ## 1. 日志级别语义
 
@@ -11,7 +9,7 @@
 | `ERROR` | 本次请求或消息无法完成，且原因非业务预期 | 凌晨来处理是否值得，值得就是 `ERROR` | 值班，可触发告警 |
 | `WARN` | 业务可继续但状态需关注，例如兜底、降级、重试、数据不自洽、安全鉴权拒绝 | 次日上工是否需要看一眼，需要就是 `WARN` | 工程师次日审视 |
 | `INFO` | 有业务意义的状态变更，例如登录、资源创建、状态机推进、定时任务汇总、不可逆副作用 | 只看 `INFO` 是否能讲完业务故事，能就是 `INFO` | 运维和工程师 |
-| `DEBUG` | 协助定位问题的中间过程，例如 MQ 明细、缓存命中、循环内单条 | 默认关闭，排障时由 Nacos 临时打开 | 排障 |
+| `DEBUG` | 协助定位问题的中间过程，例如 MQ 明细、缓存命中、循环内单条 | 默认关闭，排障时通过日志配置临时打开 | 排障 |
 | `TRACE` | 比 `DEBUG` 更细的临时细节，例如完整 payload、字段级 diff | 几乎不用 | 临时排障 |
 
 高频路径默认使用 `DEBUG`。如果高频路径必须打 `INFO`，PR 或说明中必须量化估算 QPS。
@@ -130,11 +128,11 @@ mail send failed. to=alice@x.edu subject="reset pwd"
 
 ### HTTP Controller
 
-HTTP 异常日志由公共异常处理器统一输出。涉及副作用的 Controller 方法使用 `@Log` 做业务审计。
+HTTP 异常日志由公共异常处理器统一输出。负责状态变更的业务模块同时负责审计数据的最小化和事务一致性。
 
-### Feign 出口
+### 模块调用
 
-不在每次 Feign 调用前后打日志，OT span 已覆盖。Feign 调用失败需要降级时，在 catch 处打一次 `WARN`。
+模块调用失败需要重试时记录业务 ID、异常类型和重试间隔。含数据库值或敏感请求内容的异常不得原样写入日志。
 
 ### `@KafkaListener`
 
@@ -217,7 +215,7 @@ public void handleXxxEvent(XxxEvent event) {
 
 涉及外部资源就绪的代码，例如 `@PostConstruct`、`ApplicationRunner`、`@PreDestroy`，必须用 `INFO` 输出加载结果，并包含可判断字段。
 
-代码内禁止写死 DEBUG 日志级别。临时把业务包提升到 DEBUG 必须通过 Nacos 临时配置和排障 ticket 控制，事后立即复位。
+代码内禁止写死 DEBUG 日志级别。临时把业务包提升到 DEBUG 通过所在环境的临时配置控制，事后立即复位。
 
 ## 12. Review 检查清单
 
@@ -231,4 +229,4 @@ public void handleXxxEvent(XxxEvent event) {
 - `@KafkaListener` 是否入口 `INFO`、完成 `DEBUG`、异常 `ERROR` 并继续抛出。
 - `@Scheduled` 是否入口 `INFO`、汇总 `INFO`。
 - 是否没有在循环体内打 `INFO`。
-- 涉及副作用的 Controller 是否有 `@Log` 或明确白名单理由。
+- 业务变更是否按需追加审计，是否排除原始凭据和敏感正文。
