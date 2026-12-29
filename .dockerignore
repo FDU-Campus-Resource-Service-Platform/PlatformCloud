@@ -1,5 +1,4 @@
 **
-!platform-*-service/
-!platform-*-service/*-biz/
-!platform-*-service/*-biz/target/
-!platform-*-service/*-biz/target/*-biz-1.0.0.jar
+!platform-bootstrap/
+!platform-bootstrap/target/
+!platform-bootstrap/target/platform-bootstrap-1.0.0.jar

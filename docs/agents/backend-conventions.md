@@ -4,21 +4,21 @@
 
 ## 1. 分层职责
 
-- Controller 负责 HTTP 入口、`@CheckLogin` / `@CheckRole`、读取 `SecurityContextHolder`、参数校验、OpenAPI 文案和 `R` / `PageR` 响应包装。
-- Service 负责业务流程、事务边界、业务状态约束、资源归属校验、跨服务编排和错误码抛出。
+- Controller 负责 HTTP 入口、Bearer 凭证、权限校验、参数校验和 `R` / `PageR` 包装。使用 `IdentityAccess` 获取已验证身份。
+- Service 负责业务流程、事务边界、业务状态约束、资源归属校验、跨模块编排和错误码抛出。
 - Mapper / Repository 负责数据访问，不写业务决策，不读取安全上下文。
 - Entity、DTO、Request、Response、Message 只表达数据结构，不写业务流程。
 
 ## 2. 项目风格优先级
 
-- 新增或修改业务代码时，最优先参考同服务同业务域的相邻代码，其次参考同服务其他业务域，再次参考其他微服务，最后才使用通用工程习惯。
+- 新增或修改业务代码时，最优先参考同模块的相邻实现，其次参考其他模块，最后才使用通用工程习惯。
 - 相邻代码存在明显历史问题时不要机械复制；偏离既有写法时，应能说明具体原因和影响范围。
-- 信息组装、权限判断、ID 生成、远程调用处理等容易形成风格差异的部分，必须先搜索和阅读现有模式。
+- 信息组装、权限判断、ID 生成、模块调用处理等容易形成风格差异的部分，必须先搜索和阅读现有模式。
 - 不为了“更通用”“更干净”或个人偏好的分层方式，引入当前业务域没有先例且收益不明确的抽象。
 
 ## 3. 安全上下文与鉴权边界
 
-- `@CheckLogin` / `@CheckRole` 只放 Controller 类或 Controller 方法。
+- 登录态使用 `IdentityAccess.currentUser`，带权限码的操作检查 `IdentityAccess.authorize` 返回的 `permitted` 和用户 ID。确需复核目标人员时用 `hasExplicitPermission`。
 - Service 不得调用或依赖 `SecurityContextHolder`。
 - Service 真实需要的当前用户 ID、身份类型、小组角色映射等上下文必须在 Controller 读取，再作为明确参数传入。
 - Resource 动作权限、owner/admin、小组角色等入口级鉴权应尽可能前移到 Controller，优先参考相邻 Controller 的写法。
@@ -31,7 +31,7 @@
 
 - Controller 保持薄层，但可以承担入口级安全上下文读取、参数整理和明确的业务入口断言。
 - 请求参数使用 Jakarta Validation 或 Spring Validation 做基础校验。
-- 涉及副作用的 Controller 方法按日志治理规则使用 `@Log`，除非明确属于白名单。
+- 涉及状态变更时，参考 `IdentityChange`、`ResourceChange` 或 `NotificationPublisher.publish` 的调用方式，在业务事务中保留必要的审计信息。
 - 不在 Controller 中吞异常；业务失败抛 `ServiceException` 或现有权限异常体系，统一异常处理器负责响应。
 - 不在 Controller 中重复打印 HTTP 异常出口日志。
 
@@ -39,7 +39,7 @@
 
 - Service 方法参数应表达业务语义，例如 `operatorUserId`、`groupRole`、`resourceId`，不要传含糊的上下文对象。
 - 事务边界优先放在 Service 层；不要把事务逻辑散落在 Controller。
-- 跨服务调用失败需要降级时，必须说明降级理由、影响范围和错误码或日志策略。
+- 跨模块调用失败需要降级时，必须说明降级理由、影响范围和错误码或日志策略。
 - 写兜底、降级、兼容分支前必须先探索现有调用链和真实失败场景，确认必要性。
 - 不要为了“看起来稳”堆叠多层 null 兜底、默认值兜底或吞异常逻辑。
 - 本项目偏好线性、直接、可顺序阅读的业务代码；信息组装可以在列表方法中批量查询依赖数据、构建 Map、遍历填充 response，并配少量中文注释。
@@ -58,7 +58,7 @@
 ## 7. 注释
 
 - 注释语言使用中文。
-- 只为复杂业务规则、状态机迁移、跨服务边界、非显然兜底、数据一致性约束添加必要注释。
+- 只为复杂业务规则、状态机迁移、跨模块边界、非显然兜底、数据一致性约束添加必要注释。
 - 不写“把 A 赋值给 B”这类重复代码表面的注释。
 - TODO 必须说明后续要补什么，不写无责任人的空泛 TODO。
 
@@ -83,7 +83,7 @@
 
 ## 10. Review 检查清单
 
-- Controller 是否承担了安全注解和 `SecurityContextHolder` 读取。
+- Controller 是否按需要获取可信身份并校验操作权限。
 - Service 是否完全不依赖 `SecurityContextHolder`。
 - Resource 动作鉴权是否尽可能前移到 Controller；如果 Service 中保留权限判断或安全上下文参数，是否能从业务流程看出必要性。
 - 实现是否参考了同模块相邻代码；与既有写法的偏离是否有明确理由。
