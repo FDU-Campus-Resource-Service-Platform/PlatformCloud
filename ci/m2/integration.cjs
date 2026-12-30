@@ -1,24 +1,35 @@
-// 仅在 DEV 主机的临时 Chromium 容器运行。账号从 stdin 传入，stdout 只发脱敏报告。
+// 旧 DEV 默认走本机网关。--monolith 只允许独立回环服务，账号从 stdin 传入。
 const { randomUUID } = require('node:crypto')
 const { readFileSync } = require('node:fs')
 const { setTimeout: sleep } = require('node:timers/promises')
 
-const origin = 'http://127.0.0.1'
+let origin = 'http://127.0.0.1'
 const apps = '/classroom/applications'
 const run = randomUUID()
 const report = { run, checks: [], cases: {}, cleanup: [] }
 const sessions = {}
 const roles = ['apply', 'first', 'final']
 const pending = new Set()
-const roomId = 2
-const floorId = 1
-const campusId = 1
+let roomId = 2
+let floorId = 1
+let buildingId = 1
+let campusId = 1
+let visibleRooms
 let stage = 'setup'
 let seatEnd = 0
 
 class CheckError extends Error {}
 function check(value, label) {
   if (!value) throw new CheckError(label)
+}
+
+function localTarget(target) {
+  const match = /^http:\/\/127\.0\.0\.1:([1-9]\d{3,4})$/.exec(target.origin)
+  check(match && Number(match[1]) >= 1024 && Number(match[1]) <= 65535, 'local-origin')
+  const ids = [target.campusId, target.buildingId, target.floorId, target.roomId]
+  check(Array.isArray(target.visibleRooms) && target.visibleRooms.includes(target.roomId) &&
+    ids.concat(target.visibleRooms).every(id => Number.isSafeInteger(id) && id > 0), 'local-rooms')
+  return target
 }
 
 function stamp(ms) {
@@ -125,9 +136,9 @@ async function login(browser, accounts) {
     await page.route('**/*', route => new URL(route.request().url()).origin === origin
       ? route.continue() : route.abort())
     await page.goto(origin)
-    const username = 'm2_dev_' + role
+    const { username, password } = accounts[role]
     await page.getByLabel('账号', { exact: true }).fill(username)
-    await page.getByLabel('密码', { exact: true }).fill(accounts[username])
+    await page.getByLabel('密码', { exact: true }).fill(password)
     const [response] = await Promise.all([
       page.waitForResponse(res => res.url() === origin + '/api/identity/login'),
       page.getByRole('button', { name: '登录', exact: true }).click(),
@@ -151,8 +162,14 @@ async function browserFlow(pages, baseline) {
   const adjacent = slot(start + 120000, 120)
   sameSeats(await seats(window), baseline)
   sameSeats(await seats(adjacent), baseline)
-  for (const [i, value] of [campusId, 1, floorId, roomId].entries()) {
+  for (const [i, value] of [campusId, buildingId, floorId, roomId].entries()) {
     await page.getByRole('combobox').nth(i).selectOption(String(value))
+  }
+  if (visibleRooms) {
+    const ids = await page.getByRole('combobox').nth(3).locator('option:not([disabled])')
+      .evaluateAll(options => options.map(option => Number(option.value)))
+    check(ids.length === visibleRooms.length && visibleRooms.every(id => ids.includes(id)), 'room-eligibility')
+    report.visibleRooms = ids
   }
   await page.locator('textarea').fill(run + '-web')
   await page.getByLabel('开始时间').fill(window.startsAt.slice(11, 16))
@@ -318,7 +335,19 @@ async function cleanup() {
 async function main() {
   let browser
   try {
-    const accounts = JSON.parse(readFileSync(0, 'utf8'))
+    const input = JSON.parse(readFileSync(0, 'utf8'))
+    let accounts
+    if (process.argv[2] === '--monolith') {
+      ({ origin, campusId, buildingId, floorId, roomId, visibleRooms } = localTarget(input.target))
+      accounts = input.accounts
+    } else {
+      check(process.argv.length === 2, 'unknown-mode')
+      accounts = Object.fromEntries(roles.map(role => {
+        const username = 'm2_dev_' + role
+        return [role, { username, password: input[username] }]
+      }))
+    }
+    check(roles.every(role => accounts[role]?.username && accounts[role]?.password), 'test-accounts')
     stage = 'login'
     browser = await require('@playwright/test').chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE })
     const pages = await login(browser, accounts)
@@ -351,4 +380,4 @@ async function main() {
   }
 }
 if (require.main === module) main()
-module.exports = { stamp, slot, sameSeats, noticesReady, paths, run }
+module.exports = { stamp, slot, sameSeats, noticesReady, paths, run, localTarget }
