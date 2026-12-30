@@ -21,6 +21,12 @@ public interface ResourceCatalog {
 
     RoomView getRoom(long roomId);
 
+    /**
+     * 整室写入前锁定房间并核对启停和直接归属。提交申请时传所选楼层，按已存房间占用时楼层传 null。
+     * 申请人须来自已认证身份或已保存的申请。无身份的兼容入口仅可使用全校开放房间。
+     */
+    boolean lockBookableRoom(long roomId, Long floorId, Long applicantId);
+
     /** 仅用于确定房间锁的对象。取得锁后仍需通过 activeSeats 核对可用性和访问范围。 */
     Optional<Long> roomIdOfSeat(long seatId);
 

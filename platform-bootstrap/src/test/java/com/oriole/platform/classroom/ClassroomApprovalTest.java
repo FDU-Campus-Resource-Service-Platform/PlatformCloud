@@ -6,7 +6,6 @@ import com.oriole.platform.classroom.api.ClassroomModels.*;
 import com.oriole.platform.classroom.service.ClassroomBookingService;
 import com.oriole.platform.identity.api.IdentityAccess;
 import com.oriole.platform.identity.api.IdentityModels.InternalAuthorizationResponse;
-import com.oriole.platform.resource.api.ResourceModels.RoomView;
 import com.oriole.platform.resource.service.ResourceService;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -48,7 +47,7 @@ class ClassroomApprovalTest extends IsolatedDatabaseTest {
         var request = new Apply(2, 3, "课堂活动", start, start.plusHours(1));
         assertThat(post(30, "", request).path("code").asInt()).isEqualTo(1231);
         grant(30, "classroom:apply");
-        when(catalog.listRooms(2)).thenReturn(List.of(new RoomView(3L, 2L, "A", "A", "CLASSROOM", "INACTIVE", null)));
+        when(catalog.lockBookableRoom(3, 2L, 30L)).thenReturn(false);
         assertThat(post(30, "", request).path("code").asInt()).isEqualTo(8112);
         assertThat(post(30, "", new Apply(2, 3, "课堂活动", start, start)).path("code").asInt()).isEqualTo(8111);
     }
@@ -66,7 +65,7 @@ class ClassroomApprovalTest extends IsolatedDatabaseTest {
 
     String submit(long user) {
         grant(user, "classroom:apply");
-        when(catalog.listRooms(2)).thenReturn(List.of(new RoomView(3L, 2L, "A", "A", "CLASSROOM", "ACTIVE", null)));
+        when(catalog.lockBookableRoom(3, 2L, user)).thenReturn(true);
         var start = LocalDateTime.now(ZoneId.of("Asia/Shanghai")).plusDays(1).withNano(0);
         JsonNode response = post(user, "", new Apply(2, 3, "小组讨论", start, start.plusHours(1)));
         assertThat(response.at("/data/status").asText()).isEqualTo("FIRST_REVIEW");

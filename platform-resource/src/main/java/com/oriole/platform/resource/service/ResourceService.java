@@ -168,6 +168,21 @@ public class ResourceService implements ResourceCatalog {
         return toRoomView(requireRoom(roomId));
     }
 
+    @Override
+    @Transactional
+    public boolean lockBookableRoom(long roomId, Long floorId, Long applicantId) {
+        if (floorId != null) {
+            requireFloor(floorId);
+        }
+        Room room = roomMapper.lockActiveRoom(roomId);
+        if (room == null || (floorId != null && !floorId.equals(room.getFloorId()))) {
+            return false;
+        }
+        Long organizationId = room.getOrganizationId();
+        return organizationId == null
+                || (applicantId != null && directory.lockActiveMembership(applicantId, organizationId));
+    }
+
     @Transactional
     public RoomView setRoomOrganization(long actorId, long roomId, Long organizationId) {
         requireRoom(roomId);

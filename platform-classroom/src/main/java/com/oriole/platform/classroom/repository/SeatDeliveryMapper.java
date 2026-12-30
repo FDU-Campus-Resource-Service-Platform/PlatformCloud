@@ -9,10 +9,11 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface SeatDeliveryMapper {
-    record Delivery(String id, long roomId, LocalDateTime startsAt, LocalDateTime endsAt, int seatAttempts, Status status) {}
+    record Delivery(String id, long applicantId, long roomId, LocalDateTime startsAt, LocalDateTime endsAt,
+            int seatAttempts, Status status) {}
 
     @Select("""
-            SELECT id, room_id, starts_at, ends_at, seat_attempts, status FROM classroom_bookings
+            SELECT id, applicant_id, room_id, starts_at, ends_at, seat_attempts, status FROM classroom_bookings
             WHERE status IN ('AWAITING_SEAT_CONFIRMATION','CANCELLING')
               AND (seat_next_attempt_at IS NULL OR seat_next_attempt_at <= #{now})
             ORDER BY seat_next_attempt_at, starts_at, id LIMIT 20

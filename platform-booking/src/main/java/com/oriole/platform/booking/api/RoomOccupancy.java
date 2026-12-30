@@ -23,7 +23,11 @@ public interface RoomOccupancy {
         }
     }
 
+    /** 兼容无申请人身份的旧入口，只允许新占用全校开放的教室。 */
     Receipt occupy(Request request);
+
+    /** 仅由进程内调用方传入原申请人的可信 ID，不接收 HTTP 请求中自报的申请人。 */
+    Receipt occupy(Request request, Long applicantId);
 
     Receipt release(Request request);
 }

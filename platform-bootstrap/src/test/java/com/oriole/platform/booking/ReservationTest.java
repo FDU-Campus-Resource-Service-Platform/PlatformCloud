@@ -255,6 +255,7 @@ class ReservationTest extends IsolatedDatabaseTest {
         var seat = new SeatView(roomId * 10, roomId, "A", "A", "STANDARD", List.of(), "ACTIVE");
         when(catalog.roomIdOfSeat(seat.id())).thenReturn(Optional.of(roomId));
         when(catalog.listSeats(roomId)).thenReturn(List.of(seat));
+        when(catalog.lockBookableRoom(roomId, null, null)).thenReturn(true);
         when(catalog.activeSeats(eq(CAMPUS), eq(seat.id()), any(), eq(0L), eq(1))).thenReturn(List.of(seat));
         when(identity.currentUser("Bearer student90"))
                 .thenReturn(new UserView(90L, "student90", "", "", "ACTIVE", Set.of(), null));

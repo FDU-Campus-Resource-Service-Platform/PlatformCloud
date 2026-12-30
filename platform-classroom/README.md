@@ -12,11 +12,17 @@ M2 用登录者的 Bearer 凭证调用 IdentityAccess.authorize，读取 `userId
 | `classroom:review:first` | `GET /first-review` 和 `POST /{id}/first-review` |
 | `classroom:review:final` | `GET /final-review` 和 `POST /{id}/final-review` |
 
-即使 D 允许多个操作，申请人也不能自审，同一人不能完成两级审批。岗位名由 D 管理。M2 使用 `listRooms(floorId)` 校验房间归属及 ACTIVE 状态。M1 使用 `listSeats(roomId)` 取得完整座位清单以检查已有预约，包括后来停用的座位。
+即使 D 允许多个操作，申请人也不能自审，同一人不能完成两级审批。岗位名由 D 管理。
+
+申请与首次占用统一调用 `ResourceCatalog.lockBookableRoom(roomId, floorId, applicantId)`。校区、楼宇、教室均须启用。开放教室无院系限制，限定教室只认申请人的在用账号和直接成员关系。上级组织成员和管理员无自动豁免。审批人不代替申请人获取准入。
+
+- 提交时校验所选楼层，房间不在该层、已停用或超出准入范围返回 8112。楼层目录异常沿用 8114。身份取自登录鉴权，申请请求不接受用户 ID 作为授权依据。
+- 终审通过后由 M2 从申请记录读取 `applicant_id`。M1 取得房间锁后先重放已有回执。首次占用才读 `listSeats(roomId)` 完整目录和当前准入，包含后来停用的座位，防止覆盖已有个人预约。教室没有登记座位也可按整室判定。
+- 静态准入与维修限制分别判断。占用事务锁定资源房间及适用的直接归属，等待正在变更的记录，按最新结果判定。已有回执不因后续停用、重开、改绑或移除成员而改变。释放始终按申请编号和原时段处理。
 
 ## M1 整室占用
 
-终审通过先进入 `AWAITING_SEAT_CONFIRMATION`。M2 调用 [RoomOccupancy](../platform-booking/src/main/java/com/oriole/platform/booking/api/RoomOccupancy.java) 的 occupy 方法。整室占用投递不依赖内部令牌。
+终审通过先进入 `AWAITING_SEAT_CONFIRMATION`。M2 通过 [RoomOccupancy](../platform-booking/src/main/java/com/oriole/platform/booking/api/RoomOccupancy.java) 调用 `occupy(request, applicantId)`。申请人是进程内参数，原四字段请求与回执匹配规则不变。历史内部 HTTP 入口默认关闭，即使启用也没有可信申请人，不能新占用限定教室。
 
 请求示例（联调时选择未来时段）
 
@@ -34,7 +40,7 @@ M2 用登录者的 Bearer 凭证调用 IdentityAccess.authorize，读取 `userId
 | M1 outcome | M2 最终状态 | M1 行为 |
 | --- | --- | --- |
 | CONFIRMED | CONFIRMED | 同室所有座位在重叠时段从搜索结果中排除，直接预约也拒绝 |
-| CONFLICT | SEAT_CONFLICT | 保留已有个人预约、整室占用和维修限制，本次不占用 |
+| CONFLICT | SEAT_CONFLICT | 当前教室不可用、申请人超出院系范围或时段有冲突。保留已有个人预约、整室占用和维修限制，本次不占用 |
 | EXPIRED | EXPIRED | 首次处理已到开场时间，本次不占用 |
 
 每个申请 ID 只对应一组房间和时段。释放前相同请求重放原回执，即使已经开场。释放后重放返回 `RELEASED`。变更参数重放返回 7119。数据访问失败、业务错误或回执不匹配时，M2 保持待确认，按 10、20、40、80、160、300 秒退避，之后每 300 秒重试。审批驳回和待审超时均发生在占用前，跳过投递。
@@ -77,6 +83,7 @@ bash ./mvnw -pl platform-bootstrap -am test
 ~~~
 
 - ClassroomWorkflowTest 使用三个独立账号，真实验证审批、占用、撤销、再次预约、通知和审计。
+- ClassroomAdmissionTest 验证两次准入、院系变动、回执重放和释放。RoomCatalogRaceTest 覆盖正在提交的停用和成员移除。
 - ClassroomApprovalTest 验证权限、撤销和审批隔离，SeatDeliveryTest 验证回执及重试。
 - ClassroomEventTest 与 NotificationAndAuditTest 验证事件顺序、回滚和幂等投递。
 - ReservationTest 验证并发和维修解除后的可用性。维修限制由测试数据模拟，M3 工单实际写回和 MySQL 并发仍需联调。

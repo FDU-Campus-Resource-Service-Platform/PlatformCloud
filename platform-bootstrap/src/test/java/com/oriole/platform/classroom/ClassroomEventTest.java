@@ -9,11 +9,9 @@ import com.oriole.platform.classroom.service.ClassroomBookingService;
 import com.oriole.platform.classroom.service.ClassroomEventDelivery;
 import com.oriole.platform.notification.api.NotificationModels.Publication;
 import com.oriole.platform.notification.service.NotificationService;
-import com.oriole.platform.resource.api.ResourceModels.RoomView;
 import com.oriole.platform.resource.service.ResourceService;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -40,7 +38,7 @@ class ClassroomEventTest extends IsolatedDatabaseTest {
     void prepare() {
         db.update("DELETE FROM classroom_events");
         db.update("DELETE FROM classroom_bookings");
-        when(catalog.listRooms(2)).thenReturn(List.of(new RoomView(3L, 2L, "A", "A", "CLASSROOM", "ACTIVE", null)));
+        when(catalog.lockBookableRoom(3, 2L, 1L)).thenReturn(true);
     }
 
     private String submit() {

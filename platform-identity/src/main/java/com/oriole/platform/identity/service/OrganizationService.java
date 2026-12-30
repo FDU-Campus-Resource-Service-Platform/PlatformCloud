@@ -40,6 +40,11 @@ public class OrganizationService implements OrganizationDirectory {
         return organizations.activeOrganizationIds(userId);
     }
 
+    @Override
+    public boolean lockActiveMembership(long userId, long organizationId) {
+        return organizations.lockActiveMember(userId, organizationId) != null;
+    }
+
     public List<OrganizationView> list() {
         return organizations.selectList(new QueryWrapper<IdentityOrganization>().orderByAsc("id"))
                 .stream().map(this::view).toList();

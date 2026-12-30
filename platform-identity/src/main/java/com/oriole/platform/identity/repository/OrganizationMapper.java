@@ -25,6 +25,14 @@ public interface OrganizationMapper extends BaseMapper<IdentityOrganization> {
             """)
     List<Long> activeOrganizationIds(long userId);
 
+    @Select("""
+            SELECT m.user_id FROM identity_user_organizations m
+            JOIN identity_users u ON u.id = m.user_id
+            WHERE m.user_id = #{userId} AND m.organization_id = #{organizationId} AND u.status = 'ACTIVE'
+            FOR UPDATE
+            """)
+    Long lockActiveMember(long userId, long organizationId);
+
     @Insert("""
             INSERT INTO identity_user_organizations (user_id, organization_id) VALUES (#{userId}, #{organizationId})
             """)
