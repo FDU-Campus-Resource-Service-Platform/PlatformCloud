@@ -63,7 +63,7 @@ M2 对撤销中的申请调用 RoomOccupancy.release，使用原占用请求的�
 
 ## M3 维修限制
 
-维修分支仍需与 M1 对接。现有 V7 表按来源、工单 ID 和版本保留限制。写入端待接入，详见[迁移说明](../docs/migration.md)。
+Booking 在房间锁内按来源、工单 ID 和版本维护 V7 的维修限制。详见[物业报修联调](../platform-maintenance/README.md)。
 
 - 房间存在任一有效维修限制时，新的整室占用返回 CONFLICT。维修期间保留已有整室回执。
 - 验收一张工单只解除该工单的限制。最后一张工单关闭后，仍须检查 M2 时段和 M1 个人预约。
@@ -79,4 +79,4 @@ bash ./mvnw -pl platform-bootstrap -am test
 - ClassroomWorkflowTest 使用三个独立账号，真实验证审批、占用、撤销、再次预约、通知和审计。
 - ClassroomApprovalTest 验证权限、撤销和审批隔离，SeatDeliveryTest 验证回执及重试。
 - ClassroomEventTest 与 NotificationAndAuditTest 验证事件顺序、回滚和幂等投递。
-- ReservationTest 验证并发和维修解除后的可用性。维修限制由测试数据模拟，M3 工单实际写回和 MySQL 并发仍需联调。
+- ReservationTest 验证并发和维修解除后的可用性。MaintenanceWorkflowTest 和 MaintenanceRestrictionTest 覆盖工单实际写回以及与审批占用叠加的场景。MySQL 并发仍需联调。

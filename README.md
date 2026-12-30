@@ -8,6 +8,7 @@
 | 在现有功能分支上继续开发 | [旧目录到新模块的迁移说明](docs/migration.md) |
 | 对接权限、空间、通知和审计 | [公共能力接口](docs/shared-apis.md) |
 | 复核申请、整室占用和撤销 | [教室审批联调](platform-classroom/README.md) |
+| 联调报修、验收和座位下架与恢复 | [物业报修联调](platform-maintenance/README.md) |
 | 验证改动 | [测试与检查](docs/agents/verification.md) |
 
 ## 先验证，再启动
