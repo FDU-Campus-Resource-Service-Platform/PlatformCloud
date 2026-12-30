@@ -13,6 +13,7 @@ public enum SeatError implements IResult {
     OVERLAP(7113, "reservation", ErrorReason.CONFLICT, "该座位在所选时段已有预约"),
     CATALOG_FAILED(7114, "catalog", ErrorReason.EXTERNAL_FAILED, "座位目录查询失败"),
     INTERNAL_TOKEN_INVALID(7117, "integration", ErrorReason.NOT_ALLOWED, "内部服务凭证无效"),
+    BLOCK_VERSION_CONFLICT(7118, "maintenance", ErrorReason.CONFLICT, "维修工单的房间或同版本限制不一致"),
     APPLICATION_MISMATCH(7119, "occupancy", ErrorReason.CONFLICT, "同一申请的房间或时段不一致");
 
     private final Integer code;

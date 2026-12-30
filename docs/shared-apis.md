@@ -35,7 +35,7 @@
 | `support:notification:read` | 只读、标记本人的通知。建议给需要收件箱的岗位同时授予。 |
 | `support:audit:read` | 检索审计记录 |
 | `classroom:apply`、`classroom:review:first`、`classroom:review:final` | 分别对应申请人、初审、终审，M2 仍检查自审和两级审核人隔离 |
-| `maintenance:report`、`maintenance:dispatch`、`maintenance:operate`、`maintenance:accept` | 分别对应报修、派单、维修、验收，业务使用方为 M3 分支 |
+| `maintenance:report`、`maintenance:dispatch`、`maintenance:operate`、`maintenance:accept` | 分别对应报修、派单、维修、验收，业务使用方为 [物业报修](../platform-maintenance/README.md) |
 
 ### 常见身份错误
 
@@ -75,11 +75,16 @@
 
 时段使用上海本地时间，精确到秒，前一笔的结束时间可以等于下一笔的开始时间。Booking 用 `roomIdOfSeat` 定位房间锁，在获锁后调用 `activeSeats` 复查座位及组织范围。整室申请在同一把锁内读取完整座位目录，防止遗漏刚登记并已被预约的座位。目录查询失败沿用个人预约模块的 `7114` 和教室申请模块的 `8114`。状态回执见[教室联调记录](../platform-classroom/README.md)。
 
+## 维修限制和工单
+
+M3 通过 `booking.api.MaintenanceRestriction.apply(Change)` 写入房间 ID、工单 ID、递增版本和是否下架。Booking 固定来源为 `M3_MAINTENANCE`，按同一房间锁串行处理个人预约、整室占用和维修限制。同版本不同内容或同工单跨房间返回 `7118`。限制解除后仍保留版本，防止过期下架重放。对外接口、岗位权限及重试行为见[报修联调](../platform-maintenance/README.md)。
+
 ## 通知与审计
 
 前缀为 `/api/support`，保留原前端路径。`GET /users/{userId}/notifications` 查询本人收件箱，`POST /users/{userId}/notifications/{notificationId}/read` 标记已读。已登录且具有通知权限的用户尝试查看或更新他人收件箱时，沿用 HTTP 200 和业务码 6112。`GET /audit-events` 支持 `actorUserId`、`moduleCode`、`actionCode`、`targetType`、`targetId` 组合过滤。列表均支持从 1 开始的 `page` 和最多 100 条的 `size`。
 
 - 身份和资源模块在变更事务中同步发布 `IdentityChange`、`ResourceChange`。审计保存操作人、目标类型、编号和必要的关联编号，不保存密码、会话令牌和原始请求体。
-- 业务事件传入 `Publication(notification, audit)`。`audit.requestId` 在模块内标识一次不可变事件。通知、审计、去重记录在同一事务中提交。重试使用相同内容和时间，同键内容改变返回 `6412`。单独发送通知或追加审计不提供联合去重。
+- 工单事件、站内信和操作记录在工单事务中一同提交。维修限制重试不重复写工单通知和审计。
+- 需要独立重试通知与审计的业务事件传入 `Publication(notification, audit)`。`audit.requestId` 在模块内标识一次不可变事件。通知、审计、去重记录在同一事务中提交。重试使用相同内容和时间，同键内容改变返回 `6412`。单独发送通知或追加审计不提供联合去重。
 - 当前渠道为 `IN_APP`。预约前提醒、逾时提醒的触发条件由 M1 维护，外部邮件或微信发送尚未接入。
 - 历史兼容入口包括身份权限校验、资源初始化、整室占用和支撑写入。各自的内部令牌默认留空，未配置时拒绝写入。模块间的正常调用无需配置内部令牌，前端不应持有这些凭据。

@@ -13,7 +13,7 @@
 | `platform-support-service`、`SupportClient` | `platform-notification` 的 `NotificationPublisher` 和 `platform-audit` 的 `AuditTrail` | DTO 分为 `NotificationModels`、`AuditModels`。`/api/support` 及历史表名保留 |
 | `platform-seat-service`、`RoomOccupancyClient` | `platform-booking` 的 `booking.api.RoomOccupancy` | Java 包由 `seat` 调整为 `booking`，前端仍走 `/api/seat`。保留房间锁、申请回执和释放记录 |
 | `platform-classroom-service` | `platform-classroom` | 保留审批、超时、重试、按顺序投递事件和撤销语义。见 [审批联调说明](../platform-classroom/README.md) |
-| `platform-maintenance-service` | `platform-maintenance` | 主线仅有启动骨架，完整工单分支的接入步骤见下文 |
+| `platform-maintenance-service` | `platform-maintenance` | 接入工单全流程与 Booking 维修限制，见[报修联调](../platform-maintenance/README.md) |
 | 各服务独立的 `*Application` 和配置 | `platform-bootstrap` | 在本地导入根 POM，只启动 `com.oriole.platform.PlatformApplication` |
 | 原业务回归测试 | [启动模块的集成测试](../platform-bootstrap/src/test/java/com/oriole/platform) | 保留业务场景，合并重复健康检查，移除已退役的 Feign 与服务发现测试 |
 
@@ -23,17 +23,16 @@
 2. 仅向本模块的 `pom.xml` 加入直接使用的模块依赖。新 Mapper 标注 `@Mapper`。不要恢复独立启动类、Feign 客户端、Nacos 配置、服务端口或测试用 `schema.sql`。
 3. 在实现模块保留单元测试。完整 Spring 测试可放在 `platform-bootstrap/src/test/java/com/oriole/platform/<业务包>/`，继承 `IsolatedDatabaseTest`。迁移后先跑相关用例，再按 [验证指南](agents/verification.md) 全量验证。
 
-### 维修分支交接
+### 维修工单的迁移结果
 
-[后端 PR #6](https://github.com/FDU-Campus-Resource-Service-Platform/PlatformCloud/pull/6) 在本轮核对时仍未合并，参考版本为 `890955e`。没有将该分支的工单实现或冲突直接合入本次改动。
+在单应用基线 `45401d0` 上按业务职责迁移[旧后端 PR #6](https://github.com/FDU-Campus-Resource-Service-Platform/PlatformCloud/pull/6) 的工单逻辑，参考版本为 `890955e`。旧分支中的独立启动类、Feign、内部令牌、Nacos 和分库配置已经退役。
 
-| 负责人 | 接入动作 |
+| 边界 | 接入结果 |
 | --- | --- |
-| M3 | 迁移 `MaintenanceModels`、工单实体、Mapper、Service、定时任务和 Controller 到 `platform-maintenance`，按需补全依赖。旧 `V1__maintenance_tickets.sql` 改用全组尚未占用的版本。 |
-| M3 | 派单页使用 `GET /api/identity/maintenance-technicians`。写入前用 `IdentityAccess.hasExplicitPermission(id, "maintenance:operate")` 复核维修人。房间与座位通过 `ResourceCatalog` 核对。 |
-| M1、M3 | 协商 `booking.api` 下的维修限制接口。原分支 `SeatAvailabilityClient` 和 `SeatRoomAvailabilityService` 可作迁移参考。M1 实现限制写入，M3 只按来源、工单 ID 和版本调用，保留失败重试及旧版本保护。 |
-| M1 | 已有 `seat_room_availability_blocks` 与房间锁。不要重复建表或替换主线的 `ReservationService`。合并时保留整室占用、释放回执、个人预约和院系准入回归用例。 |
-| D | 已提供房间详情、维修人查询、实际权限校验及维修权限码。原分支的权限初始化和 D 层补丁无需整套带回。 |
+| M3 | `platform-maintenance` 保留原有 HTTP 路径。工单、事件和限制投递表使用全组的 V16。调度沿用启动模块的统一开关。 |
+| M3 与 D | 身份模块提供维修人候选与派单时的显式授权检查，资源模块提供房间和座位。工单、事件、通知和审计在同一事务中写入。沿用 V13 权限码。 |
+| M3 与 M1 | Booking 提供 `MaintenanceRestriction`，复用 V7 来源表和现有房间锁。开工必须成功下架，验收解除遇到临时锁冲突可重试，旧版本不能覆盖新版本。 |
+| M1 与 M2 | 保留个人预约、院系准入、整室占用及释放逻辑。维修限制独立于已存在的预约与审批回执。 |
 
 ## 数据库迁移顺序
 
@@ -47,6 +46,7 @@
 | V4 | audit | 操作记录，详情以 JSON 文本保存 |
 | V6–V9 | booking | 个人预约、房间限制、整室占用、整室释放 |
 | V10–V12 | classroom | 申请、占用投递、事件 |
+| V16 | maintenance | 报修工单、流转事件、维修限制投递 |
 
 新脚本使用全组唯一的 `V<整数>__<说明>.sql`。提交评审前核对所有分支的版本。已执行的迁移保持不变，后续变化追加新版本。
 

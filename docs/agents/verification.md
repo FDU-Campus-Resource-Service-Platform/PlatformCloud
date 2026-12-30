@@ -25,6 +25,7 @@ python3 -B -m unittest discover -s ci/m2 -v
 - 改动 Java 公开契约、根 POM、配置、迁移或通用库时运行全量 `clean verify`。测试使用随机端口或无端口上下文，定时扫描默认关闭。需要验证投递时由用例显式触发。
 - 需要完整 Spring 环境的新测试继承 `IsolatedDatabaseTest`。它把数据源和 Flyway 绑定到同一独立 H2 内存库。使用环境变量时仍要确认没有额外外部服务连接。
 - `ClassroomWorkflowTest` 验证真实授权、审批写回、占用和释放、消息、审计及 Flyway 重复执行。`ReservationTest` 覆盖同一房间竞争。`SharedCapabilitiesTest`、`AdministrationTest` 覆盖院系、维修角色、账号保护和事务回滚。
+- `MaintenanceWorkflowTest` 覆盖工单 HTTP 鉴权、改派、超时、返修、评价、座位下架与恢复以及审计失败回滚。`MaintenanceRestrictionTest` 验证版本重放、多工单和整室占用。`MaintenanceDeliveryTest` 注入临时锁冲突并检查持久化、重试和确认计数。
 - `scripts/tests/test_module_boundaries.py` 检查 Maven 模块、启动入口、生产代码跨模块引用和迁移版本。旧发布清单及 `ci/m2` 离线断言只验证历史工具，不能证明新应用已经可以发布。
 - 本轮测试不连接共享 TEST 或 PROD。H2 不能替代真实 MySQL 对并发锁、时区、字符集和版本升级的验证。
 
