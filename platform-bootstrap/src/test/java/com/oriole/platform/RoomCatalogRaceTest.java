@@ -75,6 +75,44 @@ class RoomCatalogRaceTest extends PlatformApiTest {
     }
 
     @Test
+    void roomClosureAlreadyInProgressWinsAgainstNewOccupancy() throws Exception {
+        var admin = bootstrap();
+        var space = space(admin);
+        var start = LocalDateTime.now(ZoneId.of("Asia/Shanghai")).plusDays(1).withNano(0);
+        var request = new RoomOccupancy.Request(UUID.randomUUID().toString(), space.room(), start, start.plusHours(1));
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var result = transaction.execute(status -> {
+                catalog.updateRoomStatus(admin.id(), space.room(), new StatusRequest("INACTIVE"));
+                var waiting = pool.submit(() -> occupancy.occupy(request, admin.id()));
+                waitForBlockedTransaction();
+                return waiting;
+            });
+            assertThat(result.get(5, TimeUnit.SECONDS).outcome()).isEqualTo(RoomOccupancy.Outcome.CONFLICT);
+        }
+    }
+
+    @Test
+    void membershipRemovalAlreadyInProgressWinsAgainstNewOccupancy() throws Exception {
+        var admin = bootstrap();
+        var space = space(admin);
+        var organization = post(admin, IDENTITY + "/organizations", Map.of("code", "CS", "name", "计算机系"));
+        long orgId = organization.get("id").asLong();
+        post(admin, IDENTITY + "/users/" + admin.id() + "/organizations/" + orgId, null);
+        catalog.setRoomOrganization(admin.id(), space.room(), orgId);
+        var start = LocalDateTime.now(ZoneId.of("Asia/Shanghai")).plusDays(1).withNano(0);
+        var request = new RoomOccupancy.Request(UUID.randomUUID().toString(), space.room(), start, start.plusHours(1));
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var result = transaction.execute(status -> {
+                db.update("DELETE FROM identity_user_organizations WHERE user_id=? AND organization_id=?", admin.id(), orgId);
+                var waiting = pool.submit(() -> occupancy.occupy(request, admin.id()));
+                waitForBlockedTransaction();
+                return waiting;
+            });
+            assertThat(result.get(5, TimeUnit.SECONDS).outcome()).isEqualTo(RoomOccupancy.Outcome.CONFLICT);
+        }
+    }
+
+    @Test
     void waitingRoomRequestSeesANewSeatBookedBeforeTheLockIsReleased() throws Exception {
         var admin = bootstrap();
         var space = space(admin);

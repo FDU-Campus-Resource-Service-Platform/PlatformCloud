@@ -59,6 +59,12 @@ public class RoomOccupancyService implements RoomOccupancy {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Receipt occupy(Request request) {
+        return occupy(request, null);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Receipt occupy(Request request, Long applicantId) {
         validate(request);
         Receipt previous = rooms.receipt(request.applicationId());
         if (previous != null) {
@@ -71,10 +77,8 @@ public class RoomOccupancyService implements RoomOccupancy {
         if (previous != null) {
             return replay(request, previous);
         }
-        // 目录已是本地查询。在房间锁内读最新座位，覆盖等待期间新增且已被个人预约的座位。
-        List<Long> seatIds = request.startsAt().isAfter(LocalDateTime.now(ZONE))
-                ? roomSeatIds(request.roomId()) : List.of();
-        Outcome outcome = decide(request, seatIds);
+        // 已有回执优先。只有首次决定占用时才检查当前教室及原申请人的准入。
+        Outcome outcome = decide(request, applicantId);
         Receipt receipt = new Receipt(request.applicationId(), request.roomId(), request.startsAt(), request.endsAt(), outcome);
         rooms.insert(receipt);
         log.info("room occupancy recorded. applicationId={} roomId={} outcome={}", request.applicationId(),
@@ -89,11 +93,17 @@ public class RoomOccupancyService implements RoomOccupancy {
         return previous;
     }
 
-    private List<Long> roomSeatIds(long roomId) {
-        // 包含停用座位，避免覆盖此前已受理的个人预约。
+    private Outcome decide(Request request, Long applicantId) {
+        if (!request.startsAt().isAfter(LocalDateTime.now(ZONE))) {
+            return Outcome.EXPIRED;
+        }
+        // 在房间锁内读取完整座位，包含等锁时新增的座位和后来停用的已预约座位。
+        long roomId = request.roomId();
         List<SeatView> response;
+        boolean bookable;
         try {
             response = catalog.listSeats(roomId);
+            bookable = catalog.lockBookableRoom(roomId, null, applicantId);
         } catch (ServiceException failure) {
             throw new ServiceException(SeatError.CATALOG_FAILED);
         }
@@ -101,16 +111,13 @@ public class RoomOccupancyService implements RoomOccupancy {
                 || response.stream().anyMatch(seat -> seat.id() == null || !Long.valueOf(roomId).equals(seat.roomId()))) {
             throw new ServiceException(SeatError.CATALOG_FAILED);
         }
-        return response.stream().map(SeatView::id).toList();
-    }
-
-    private Outcome decide(Request request, List<Long> seatIds) {
         if (!request.startsAt().isAfter(LocalDateTime.now(ZONE))) {
             return Outcome.EXPIRED;
         }
-        if (!rooms.blockedRooms(List.of(request.roomId()), request.startsAt(), request.endsAt()).isEmpty()) {
+        if (!bookable || !rooms.blockedRooms(List.of(roomId), request.startsAt(), request.endsAt()).isEmpty()) {
             return Outcome.CONFLICT;
         }
+        List<Long> seatIds = response.stream().map(SeatView::id).toList();
         if (!seatIds.isEmpty() && !reservations.occupied(seatIds, request.startsAt(), request.endsAt()).isEmpty()) {
             return Outcome.CONFLICT;
         }

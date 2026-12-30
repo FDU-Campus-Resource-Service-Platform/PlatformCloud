@@ -45,11 +45,11 @@ class SeatDeliveryTest extends IsolatedDatabaseTest {
         assertThat(bookings.review(request.applicationId(), 3, new Review(Decision.APPROVE, "同意"), true))
                 .isEqualTo(Status.AWAITING_SEAT_CONFIRMATION);
         var wrongRoom = new Receipt(request.applicationId(), 99, start, start.plusHours(1), Outcome.CONFIRMED);
-        when(seats.occupy(request)).thenThrow(new TransientDataAccessResourceException("temporary failure"))
+        when(seats.occupy(request, 1L)).thenThrow(new TransientDataAccessResourceException("temporary failure"))
                 .thenReturn(wrongRoom).thenReturn(receipt(request, Outcome.CONFIRMED));
         delivery.dispatch();
         delivery.dispatch();
-        verify(seats, times(1)).occupy(request);
+        verify(seats, times(1)).occupy(request, 1L);
         assertThat(status(request)).isEqualTo("AWAITING_SEAT_CONFIRMATION");
         var restarted = new SeatDeliveryService(mapper, seats, bookings);
         retryNow(request);
@@ -58,7 +58,7 @@ class SeatDeliveryTest extends IsolatedDatabaseTest {
         retryNow(request);
         restarted.dispatch();
         restarted.dispatch();
-        verify(seats, times(3)).occupy(request);
+        verify(seats, times(3)).occupy(request, 1L);
         assertThat(bookings.mine(1, 1, 10).getFirst().status()).isEqualTo(Status.CONFIRMED);
     }
 
@@ -70,15 +70,15 @@ class SeatDeliveryTest extends IsolatedDatabaseTest {
         insert("REJECTED", start);
         insert("EXPIRED", start);
         insert("FINAL_REVIEW", start);
-        when(seats.occupy(conflict)).thenReturn(receipt(conflict, Outcome.CONFLICT));
-        when(seats.occupy(late)).thenReturn(receipt(late, Outcome.EXPIRED));
-        when(seats.occupy(lost)).thenReturn(receipt(lost, Outcome.CONFIRMED));
+        when(seats.occupy(conflict, 1L)).thenReturn(receipt(conflict, Outcome.CONFLICT));
+        when(seats.occupy(late, 1L)).thenReturn(receipt(late, Outcome.EXPIRED));
+        when(seats.occupy(lost, 1L)).thenReturn(receipt(lost, Outcome.CONFIRMED));
         delivery.dispatch();
         delivery.dispatch();
         assertThat(status(conflict)).isEqualTo("SEAT_CONFLICT");
         assertThat(status(late)).isEqualTo("EXPIRED");
         assertThat(status(lost)).isEqualTo("CONFIRMED");
-        verify(seats, times(3)).occupy(any());
+        verify(seats, times(3)).occupy(any(), anyLong());
     }
 
     @Test
@@ -103,6 +103,7 @@ class SeatDeliveryTest extends IsolatedDatabaseTest {
         assertThat(db.queryForList("SELECT action_code FROM classroom_events WHERE application_id=? ORDER BY id",
                 String.class, id)).containsExactly("CANCELLING", "CANCELLED");
         verify(seats, times(3)).release(request);
+        verify(seats, never()).occupy(any(), any());
         verify(seats, never()).occupy(any());
     }
 

@@ -5,8 +5,8 @@
 | 能力 | Java 接口 | 约定 |
 | --- | --- | --- |
 | 会话和授权 | [IdentityAccess](../platform-identity/src/main/java/com/oriole/platform/identity/api/IdentityAccess.java) | `currentUser`、`authorize` 接收带 `Bearer ` 前缀的完整请求头。`hasExplicitPermission` 校验目标用户的实际授权。 |
-| 组织目录 | [OrganizationDirectory](../platform-identity/src/main/java/com/oriole/platform/identity/api/OrganizationDirectory.java) | `getOrganization` 校验组织，`organizationIds` 查询在用用户的直接归属。 |
-| 空间主数据 | [ResourceCatalog](../platform-resource/src/main/java/com/oriole/platform/resource/api/ResourceCatalog.java) | `getRoom`、`listRooms` 和 `listSeats` 用于核对目录。预约候选及按 ID 预约前均调用 `activeSeats`。 |
+| 组织目录 | [OrganizationDirectory](../platform-identity/src/main/java/com/oriole/platform/identity/api/OrganizationDirectory.java) | `getOrganization` 校验组织，`organizationIds` 查询在用用户的直接归属。写入时可在事务内用 `lockActiveMembership` 锁定指定的有效直接归属。 |
+| 空间主数据 | [ResourceCatalog](../platform-resource/src/main/java/com/oriole/platform/resource/api/ResourceCatalog.java) | `getRoom`、`listRooms` 和 `listSeats` 用于核对目录。个人预约候选和按 ID 预约调用 `activeSeats`。整室申请和首次占用在事务内调用 `lockBookableRoom`，按原申请人的直接归属及当前启停判断。 |
 | 站内信 | [NotificationPublisher](../platform-notification/src/main/java/com/oriole/platform/notification/api/NotificationPublisher.java) | `sendNotification` 写入单条通知。可重试的业务事件调用 `publish` 联合写入通知与审计。 |
 | 操作记录 | [AuditTrail](../platform-audit/src/main/java/com/oriole/platform/audit/api/AuditTrail.java) | `recordAuditEvent` 追加单条审计。调用者传入已验证的操作人和业务目标。 |
 

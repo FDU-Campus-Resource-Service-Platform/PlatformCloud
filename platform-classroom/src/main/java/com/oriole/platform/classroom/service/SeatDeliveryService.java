@@ -57,7 +57,7 @@ public class SeatDeliveryService {
         boolean releasing = delivery.status() == Status.CANCELLING;
         Receipt response;
         try {
-            response = releasing ? seats.release(request) : seats.occupy(request);
+            response = releasing ? seats.release(request) : seats.occupy(request, delivery.applicantId());
         } catch (DataAccessException | ServiceException e) {
             log.warn("room occupancy retry scheduled. applicationId={} delaySeconds={} cause={}",
                     delivery.id(), delaySeconds, e.getClass().getSimpleName());

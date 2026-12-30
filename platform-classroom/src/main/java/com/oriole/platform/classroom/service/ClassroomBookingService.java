@@ -9,7 +9,6 @@ import com.oriole.platform.classroom.repository.SeatDeliveryMapper;
 import com.oriole.platform.common.core.constant.CommonError;
 import com.oriole.platform.common.core.exception.ServiceException;
 import com.oriole.platform.resource.api.ResourceCatalog;
-import com.oriole.platform.resource.api.ResourceModels.RoomView;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -37,17 +36,18 @@ public class ClassroomBookingService {
                 || !request.endsAt().isAfter(request.startsAt()) || !request.startsAt().isAfter(LocalDateTime.now(ZONE))) {
             throw new ServiceException(ClassroomError.INVALID_INTERVAL);
         }
-        List<RoomView> rooms;
+        boolean bookable;
         try {
-            rooms = catalog.listRooms(request.floorId());
+            bookable = catalog.lockBookableRoom(request.roomId(), request.floorId(), applicant);
         } catch (ServiceException failure) {
             throw new ServiceException(ClassroomError.CATALOG_FAILED);
         }
-        if (rooms == null) {
-            throw new ServiceException(ClassroomError.CATALOG_FAILED);
-        }
-        if (rooms.stream().noneMatch(room -> room.id() == request.roomId() && "ACTIVE".equals(room.status()))) {
+        if (!bookable) {
             throw new ServiceException(ClassroomError.UNAVAILABLE);
+        }
+        // 等待目录或成员变更提交时可能已经过了申请截止时间。
+        if (!request.startsAt().isAfter(LocalDateTime.now(ZONE))) {
+            throw new ServiceException(ClassroomError.INVALID_INTERVAL);
         }
         var booking = new Booking(UUID.randomUUID().toString(), applicant, request.roomId(), request.purpose().strip(),
                 request.startsAt(), request.endsAt(), Status.FIRST_REVIEW);
@@ -119,7 +119,7 @@ public class ClassroomBookingService {
         }
         String notice = switch (next) {
             case CONFIRMED -> "整教室预约已确认。";
-            case SEAT_CONFLICT -> "所选教室或时段已有冲突，预约未成功。";
+            case SEAT_CONFLICT -> "教室不可用或时段冲突，预约未成功。请重新选择教室或时段。";
             case EXPIRED -> "预约开始前未能确认座位，申请已过期。";
             case CANCELLED -> "座位已释放，预约已撤销。";
             default -> throw new ServiceException(ClassroomError.REVIEW_CONFLICT);
