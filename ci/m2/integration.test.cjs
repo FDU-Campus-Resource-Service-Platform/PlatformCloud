@@ -1,6 +1,19 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { slot, sameSeats, noticesReady, paths, run } = require('./integration.cjs')
+const { slot, sameSeats, noticesReady, paths, run, localTarget } = require('./integration.cjs')
+
+test('单体模式仅接受独立回环端口和本轮实际创建的正整数目录编号', () => {
+  const input = { origin: 'http://127.0.0.1:18374', campusId: 5, buildingId: 6, floorId: 9,
+    roomId: 24, visibleRooms: [15, 24] }
+  assert.equal(localTarget(input).roomId, 24)
+  for (const origin of ['https://example.org', 'http://127.0.0.1', 'http://127.0.0.1:1000',
+    'http://127.0.0.1:65536', 'http://127.0.0.1:8080@host', input.origin + '/api']) {
+    assert.throws(() => localTarget({ ...input, origin }))
+  }
+  for (const change of [{ roomId: '24' }, { visibleRooms: [17] }, { buildingId: 0 }, { floorId: -1 }]) {
+    assert.throws(() => localTarget({ ...input, ...change }))
+  }
+})
 
 test('上海时间跨日，保留秒级边界', () => {
   assert.deepEqual(slot(Date.parse('2026-12-31T15:59:58.999Z'), 10),

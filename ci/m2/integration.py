@@ -1,5 +1,4 @@
 """在 DEV 发布锁内执行真实验收，并按本轮申请号查询支撑服务审计。"""
-import fcntl
 import json
 import os
 import re
@@ -9,8 +8,6 @@ import time
 import urllib.request
 from pathlib import Path
 from uuid import UUID
-
-import release
 
 HERE = Path(__file__).resolve().parent
 ACCOUNTS = Path('/opt/platformcloud/m2-dev/test-accounts.json')
@@ -80,6 +77,7 @@ def audit(cases, accounts):
     if 'm2_dev_audit' in accounts:
         username, password = 'm2_dev_audit', accounts['m2_dev_audit']
     else:
+        import release
         sys.path.insert(0, str(release.ROOT / 'scripts'))
         from deploy import load_env
         env = load_env(release.ROOT / 'environments/dev/business.env')
@@ -96,6 +94,7 @@ def audit(cases, accounts):
 
 
 def execute(report):
+    import release
     current = json.loads((release.RUNTIME / 'm2-current.json').read_text())
     if current['environment'] != 'dev' or current['services'] != release.running():
         raise ValueError('dev-version')
@@ -120,6 +119,8 @@ def execute(report):
 
 
 def main():
+    import fcntl
+    import release
     os.umask(0o077)
     report = {'environment': 'dev', 'passed': False}
     started = time.monotonic()

@@ -16,8 +16,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
-      - name: Verify M2 integration assertions offline
+      - name: Verify module boundaries and M2 integration assertions offline
         run: |
+          python3 -B -m unittest discover -s scripts/tests -v
           python3 -B -m unittest discover -s ci/m2 -v
           node --test ci/m2/integration.test.cjs
       - name: Set up JDK 21
