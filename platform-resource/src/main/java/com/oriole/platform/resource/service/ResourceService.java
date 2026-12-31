@@ -15,6 +15,7 @@ import com.oriole.platform.resource.api.ResourceModels.FloorView;
 import com.oriole.platform.resource.api.ResourceModels.RoomRequest;
 import com.oriole.platform.resource.api.ResourceModels.RoomView;
 import com.oriole.platform.resource.api.ResourceModels.SeatRequest;
+import com.oriole.platform.resource.api.ResourceModels.SeatLocation;
 import com.oriole.platform.resource.api.ResourceModels.SeatSearchQuery;
 import com.oriole.platform.resource.api.ResourceModels.SeatView;
 import com.oriole.platform.resource.api.ResourceModels.StatusRequest;
@@ -192,6 +193,14 @@ public class ResourceService implements ResourceCatalog {
         roomMapper.setOrganization(roomId, organizationId);
         events.publishEvent(new ResourceChange(actorId, "ROOM_ORGANIZATION_CHANGED", "ROOM", roomId));
         return getRoom(roomId);
+    }
+
+    @Override
+    public List<SeatLocation> locations(List<Long> ids) {
+        if (ids.size() > 100) {
+            throw new ServiceException(CommonError.REQUEST_PARAM_ABOVE_UPPER_BOUND);
+        }
+        return ids.isEmpty() ? List.of() : seatMapper.locations(ids);
     }
 
     @Override

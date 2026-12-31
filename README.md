@@ -7,6 +7,7 @@
 | 认领模块、确认边界和剩余工作 | [团队分工和依赖关系](docs/agents/module-boundaries.md) |
 | 在现有功能分支上继续开发 | [旧目录到新模块的迁移说明](docs/migration.md) |
 | 对接权限、空间、通知和审计 | [公共能力接口](docs/shared-apis.md) |
+| 查座、签到、取消、提醒和占用来源 | [自习座位联调](platform-booking/README.md) |
 | 复核申请、整室占用和撤销 | [教室审批联调](platform-classroom/README.md) |
 | 验证改动 | [测试与检查](docs/agents/verification.md) |
 

@@ -282,8 +282,12 @@ class Scenario:
         refused = len(self.cases) - approved
         total = sum(map(len, EXPECTED.values())) + refused * len(EXPECTED['conflict']) + approved * len(EXPECTED['web'])
         inbox = f'support/users/{self.owner}/notifications?size=100'
-        until(lambda: len(self.api('apply', inbox)) >= total, 'event-delivery', 60)
-        notices = self.api('apply', inbox)
+        # 同一账号还会收到个人座位提醒和违约通知，只统计整室申请。
+        def classroom_notices():
+            return [row for row in self.api('apply', inbox) if row['title'] == '整教室预约进度']
+
+        until(lambda: len(classroom_notices()) >= total, 'event-delivery', 60)
+        notices = classroom_notices()
         require(len(notices) == total, 'notification-count')
         for key in self.cases.values():
             success = key in self.confirmations

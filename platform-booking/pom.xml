@@ -26,6 +26,14 @@
             <artifactId>platform-resource</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.oriole</groupId>
+            <artifactId>platform-notification</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.oriole</groupId>
+            <artifactId>platform-audit</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <scope>provided</scope>

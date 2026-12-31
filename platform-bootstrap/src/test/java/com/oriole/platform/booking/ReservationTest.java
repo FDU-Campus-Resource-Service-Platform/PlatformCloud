@@ -52,6 +52,8 @@ class ReservationTest extends IsolatedDatabaseTest {
 
     @BeforeEach
     void configureClient() {
+        // 房间竞争用例共用 student90，隔离各用例在同一时段创建的预约。
+        db.update("DELETE FROM seat_reservations WHERE user_id=90");
         http.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
     }
 

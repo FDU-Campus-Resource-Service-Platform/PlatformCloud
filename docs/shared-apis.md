@@ -64,6 +64,7 @@
 - `GET /seats/search` 使用 `campusId`，可选 `buildingId`、`floorId`、`roomId`、`seatType`、`feature`、`status`。`feature` 匹配完整标记，避免把 `POW` 当作 `POWER`。目录接口不计算时段冲突。
 - `GET /seats/active` 使用同一空间筛选条件，另传 `afterId` 和 `limit`，可选 `seatId`。游标从 0 开始，每批 1 到 101 条。仅返回上级空间及座位均启用、符合组织范围的候选。匿名只见全校开放的候选，传入任意 `userId` 参数无效。
 - `GET /api/seat/search` 在上述候选基础上由 M1 检查 `startsAt`、`endsAt`、维修和预约占用。只有 M1 的 `POST /api/seat/reservations` 能确认个人预约。目录和房间详情仍可用于审批及报修，不能用目录列表代替准入判断。
+- 预约记录和候选座位通过 `ResourceCatalog.locations` 批量补全位置，单次最多 100 个 ID，包含停用的历史座位。个人签到、取消、统计权限与时段规则见[座位接口](../platform-booking/README.md)。
 
 ### Booking 与教室申请接入
 

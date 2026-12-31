@@ -16,7 +16,7 @@
 | D | [platform-resource](../../platform-resource) | 校区、楼宇、楼层、房间、座位、静态启停、院系范围和特征 | 提供资源目录及静态准入，不写时段占用 |
 | D | [platform-notification](../../platform-notification) | 站内信、本人收件箱、已读、联合投递去重 | 维护渠道和投递契约，邮件或微信渠道待定 |
 | D | [platform-audit](../../platform-audit) | 操作审计、管理变更监听和审计筛选 | 维护审计结构、检索权限和敏感字段边界 |
-| M1 | [platform-booking](../../platform-booking) | 迁移已有搜索、预约、个人记录、整室占用与释放、已有维修限制读取 | 预约规则、开放时段、签到、违约、提醒触发、历史复用、运营统计、维修限制写入及来源追溯 |
+| M1 | [platform-booking](../../platform-booking) | [座位搜索与预约、签到、取消、违约、提醒、历史复用、运营统计](../../platform-booking/README.md)、整室占用与释放、维修限制读写与来源追溯 | 核定开放时段和签到规则，协同工单分支联调 |
 | M2 | [platform-classroom](../../platform-classroom) | 迁移已有申请、两级审批、过期处理、撤销、占用回执和通知事件 | 教室申请业务规则、页面与审批联调 |
 | M3 | [platform-maintenance](../../platform-maintenance) | 主线只有模块入口，完整工单流程仍在独立分支 | 故障上报、派单、维修、超时升级、完工验收、评价，和 M1 联调维修限制 |
 
@@ -38,7 +38,7 @@ identity      -> common
 resource      -> identity
 audit         -> identity, resource
 notification  -> identity, audit
-booking       -> identity, resource
+booking       -> identity, resource, notification, audit
 classroom     -> identity, resource, booking, notification, audit
 maintenance   -> common（业务分支接入时按实际使用添加依赖）
 ```
@@ -48,7 +48,7 @@ maintenance   -> common（业务分支接入时按实际使用添加依赖）
 ### 三条需要共同验证的业务链路
 
 1. **审批写回**。M2 终审通过后持久化待确认状态，调用 Booking 的 `RoomOccupancy`。M1 在同一房间锁下与个人预约、维修限制一起判定。只有匹配申请 ID、房间和时段的回执才能确认。撤销只释放该申请。审批与占用分阶段处理，已保留失败重试及乱序保护。
-2. **维修写回**。M3 进入维修中时由 M1 按工单来源建立限制，验收后只解除对应来源。已有表和读取逻辑，写入端与工单分支仍待两组接入。多人并发和多张工单不能靠切换 `resource_rooms.status` 实现。
+2. **维修写回**。M3 进入维修中时由 M1 按工单来源建立限制，验收后只解除对应来源。工单分支通过 `booking.api.MaintenanceRestriction` 传入房间、工单、版本和限制状态。多人并发和多张工单不能靠切换 `resource_rooms.status` 实现。
 3. **来源追溯**。M1 负责按个人预约 ID、整室申请 ID、维修工单 ID 解释座位状态。D 保存操作记录。审计检索无法替代对实时占用状态的判断。
 
 ## 课程验收待确认项

@@ -58,6 +58,9 @@ public final class ResourceModels {
             List<String> features, String status) {
     }
 
+    public record SeatLocation(long seatId, long campusId, long roomId, String campusName, String buildingName,
+            String floorName, String roomName, String seatCode) {}
+
     public record SeatSearchQuery(long campusId, Long buildingId, Long floorId, Long roomId,
             String seatType, String feature) {
     }
