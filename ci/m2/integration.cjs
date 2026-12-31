@@ -255,7 +255,7 @@ async function timedFlows(baseline) {
   await review(final, 'first', 'APPROVE', 'FINAL_REVIEW')
   await waitStatus(first, 'FIRST_REVIEW')
   await waitStatus(final, 'FINAL_REVIEW')
-  // M1 暂无取消接口。只在近未来申请 10 秒，独立于两笔超时用例。
+  // 用 10 秒短预约验证自然到期释放，独立于两笔审批超时用例。
   const start = now + 30000
   const short = slot(start, 10)
   sameSeats(await seats(short), baseline)

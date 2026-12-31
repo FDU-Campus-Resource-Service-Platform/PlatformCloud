@@ -31,7 +31,7 @@
 | --- | --- |
 | M3 | 迁移 `MaintenanceModels`、工单实体、Mapper、Service、定时任务和 Controller 到 `platform-maintenance`，按需补全依赖。旧 `V1__maintenance_tickets.sql` 改用全组尚未占用的版本。 |
 | M3 | 派单页使用 `GET /api/identity/maintenance-technicians`。写入前用 `IdentityAccess.hasExplicitPermission(id, "maintenance:operate")` 复核维修人。房间与座位通过 `ResourceCatalog` 核对。 |
-| M1、M3 | 协商 `booking.api` 下的维修限制接口。原分支 `SeatAvailabilityClient` 和 `SeatRoomAvailabilityService` 可作迁移参考。M1 实现限制写入，M3 只按来源、工单 ID 和版本调用，保留失败重试及旧版本保护。 |
+| M1、M3 | 使用 `booking.api.MaintenanceRestriction` 写入工单限制。M3 负责调用和重试，Booking 按工单、房间和版本防止乱序覆盖。 |
 | M1 | 已有 `seat_room_availability_blocks` 与房间锁。不要重复建表或替换主线的 `ReservationService`。合并时保留整室占用、释放回执、个人预约和院系准入回归用例。 |
 | D | 已提供房间详情、维修人查询、实际权限校验及维修权限码。原分支的权限初始化和 D 层补丁无需整套带回。 |
 
@@ -47,6 +47,9 @@
 | V4 | audit | 操作记录，详情以 JSON 文本保存 |
 | V6–V9 | booking | 个人预约、房间限制、整室占用、整室释放 |
 | V10–V12 | classroom | 申请、占用投递、事件 |
+| V17 | booking | 预约签到与释放、提醒时间、用户锁，详见[座位升级说明](../platform-booking/README.md) |
+
+维修候选分支使用 V16。合并联调时使用独立空库按版本顺序迁移，避免在已经执行 V17 的库上补跑低版本脚本。
 
 新脚本使用全组唯一的 `V<整数>__<说明>.sql`。提交评审前核对所有分支的版本。已执行的迁移保持不变，后续变化追加新版本。
 

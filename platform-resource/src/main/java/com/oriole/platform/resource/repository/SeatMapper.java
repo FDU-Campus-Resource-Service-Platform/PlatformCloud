@@ -1,6 +1,7 @@
 package com.oriole.platform.resource.repository;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.oriole.platform.resource.api.ResourceModels.SeatLocation;
 import com.oriole.platform.resource.api.ResourceModels.SeatSearchQuery;
 import com.oriole.platform.resource.domain.Seat;
 import java.util.List;
@@ -10,6 +11,18 @@ import org.apache.ibatis.annotations.Select;
 
 @Mapper
 public interface SeatMapper extends BaseMapper<Seat> {
+
+    @Select("""
+            <script>
+            SELECT s.id AS seat_id, b.campus_id, r.id AS room_id, c.name AS campus_name, b.name AS building_name,
+                   f.name AS floor_name, r.name AS room_name, s.code AS seat_code
+            FROM resource_seats s JOIN resource_rooms r ON r.id=s.room_id
+            JOIN resource_floors f ON f.id=r.floor_id JOIN resource_buildings b ON b.id=f.building_id
+            JOIN resource_campuses c ON c.id=b.campus_id WHERE s.id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<SeatLocation> locations(List<Long> ids);
 
     @Select("SELECT room_id FROM resource_seats WHERE id = #{seatId}")
     Long roomIdOfSeat(long seatId);

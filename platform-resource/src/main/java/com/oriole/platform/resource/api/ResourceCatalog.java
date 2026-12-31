@@ -4,12 +4,16 @@ import com.oriole.platform.resource.api.ResourceModels.BuildingView;
 import com.oriole.platform.resource.api.ResourceModels.CampusView;
 import com.oriole.platform.resource.api.ResourceModels.FloorView;
 import com.oriole.platform.resource.api.ResourceModels.RoomView;
+import com.oriole.platform.resource.api.ResourceModels.SeatLocation;
 import com.oriole.platform.resource.api.ResourceModels.SeatSearchQuery;
 import com.oriole.platform.resource.api.ResourceModels.SeatView;
 import java.util.List;
 import java.util.Optional;
 
 public interface ResourceCatalog {
+
+    /** 为已授权的预约或候选批量补全位置，包含历史停用座位。 */
+    List<SeatLocation> locations(List<Long> ids);
 
     List<CampusView> listCampuses();
 
